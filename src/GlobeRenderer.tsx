@@ -1,21 +1,29 @@
-import { useRef, useEffect, useCallback, memo } from 'react';
+import { useRef, useEffect, useCallback, useState, memo } from 'react';
 import Globe from 'react-globe.gl';
 import * as THREE from 'three';
 import type { GameUnit, Explosion } from './definitions';
+import { geoDistance } from './utils';
+import { getCountryFaction } from './territories';
 
 // ---- Faction colors ----
 const PLAYER_COLOR = '#00A2FF';
-const PLAYER_GLOW = '#00FFCC';
 const ENEMY_COLOR = '#FF5555';
-const ENEMY_GLOW = '#FF7777';
 
 // ---- SVG icons per unit type ----
-const UNIT_SVGS: Record<string, (color: string) => string> = {
-  silo: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
-    <circle cx="16" cy="16" r="10" fill="none" stroke="${c}" stroke-width="2"/>
-    <rect x="14" y="6" width="4" height="12" rx="1" fill="${c}"/>
-    <circle cx="16" cy="22" r="3" fill="${c}" opacity="0.5"/>
-  </svg>`,
+const UNIT_SVGS: Record<string, (color: string, mode?: string) => string> = {
+  silo: (c, mode) => mode === 'launch'
+    ? `<svg viewBox="0 0 32 32" width="32" height="32">
+      <circle cx="16" cy="16" r="10" fill="none" stroke="${c}" stroke-width="2"/>
+      <rect x="14" y="4" width="4" height="14" rx="1" fill="${c}"/>
+      <polygon points="12,5 16,0 20,5" fill="${c}"/>
+      <circle cx="16" cy="22" r="3" fill="${c}" opacity="0.5"/>
+    </svg>`
+    : `<svg viewBox="0 0 32 32" width="32" height="32">
+      <circle cx="16" cy="16" r="10" fill="none" stroke="${c}" stroke-width="2"/>
+      <path d="M10,20 L16,8 L22,20" fill="none" stroke="${c}" stroke-width="2.5"/>
+      <line x1="10" y1="20" x2="22" y2="20" stroke="${c}" stroke-width="2"/>
+      <circle cx="16" cy="15" r="2" fill="${c}" opacity="0.6"/>
+    </svg>`,
   fleet: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
     <polygon points="16,4 28,24 4,24" fill="none" stroke="${c}" stroke-width="2"/>
     <line x1="16" y1="10" x2="16" y2="20" stroke="${c}" stroke-width="2"/>
@@ -32,6 +40,40 @@ const UNIT_SVGS: Record<string, (color: string) => string> = {
     <polygon points="16,2 22,14 28,18 22,16 20,28 16,20 12,28 10,16 4,18 10,14" fill="${c}" opacity="0.9"/>
     <circle cx="16" cy="14" r="2" fill="${c}"/>
   </svg>`,
+  airbase: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
+    <rect x="6" y="18" width="20" height="6" rx="1" fill="none" stroke="${c}" stroke-width="1.5"/>
+    <line x1="8" y1="18" x2="8" y2="24" stroke="${c}" stroke-width="1"/>
+    <line x1="16" y1="18" x2="16" y2="24" stroke="${c}" stroke-width="1"/>
+    <line x1="24" y1="18" x2="24" y2="24" stroke="${c}" stroke-width="1"/>
+    <polygon points="16,6 20,14 12,14" fill="${c}" opacity="0.8"/>
+    <line x1="10" y1="12" x2="22" y2="12" stroke="${c}" stroke-width="1.5"/>
+  </svg>`,
+  submarine: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
+    <ellipse cx="16" cy="18" rx="12" ry="5" fill="none" stroke="${c}" stroke-width="1.5"/>
+    <rect x="13" y="12" width="6" height="6" rx="1" fill="${c}" opacity="0.6"/>
+    <line x1="16" y1="8" x2="16" y2="12" stroke="${c}" stroke-width="1.5"/>
+    <line x1="14" y1="8" x2="18" y2="8" stroke="${c}" stroke-width="1"/>
+    <circle cx="10" cy="18" r="1.5" fill="${c}" opacity="0.4"/>
+  </svg>`,
+  battleship: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
+    <polygon points="4,20 8,14 24,14 28,20" fill="none" stroke="${c}" stroke-width="1.5"/>
+    <rect x="12" y="10" width="8" height="4" rx="1" fill="${c}" opacity="0.6"/>
+    <line x1="14" y1="6" x2="14" y2="10" stroke="${c}" stroke-width="2"/>
+    <line x1="18" y1="8" x2="18" y2="10" stroke="${c}" stroke-width="2"/>
+    <line x1="4" y1="20" x2="28" y2="20" stroke="${c}" stroke-width="1.5"/>
+  </svg>`,
+  carrier: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
+    <polygon points="4,20 6,14 26,14 28,20" fill="none" stroke="${c}" stroke-width="1.5"/>
+    <rect x="6" y="14" width="20" height="2" fill="${c}" opacity="0.3"/>
+    <line x1="4" y1="20" x2="28" y2="20" stroke="${c}" stroke-width="1.5"/>
+    <polygon points="10,12 12,8 14,12" fill="${c}" opacity="0.7"/>
+    <polygon points="18,12 20,8 22,12" fill="${c}" opacity="0.7"/>
+  </svg>`,
+  fighter: (c) => `<svg viewBox="0 0 32 32" width="32" height="32">
+    <polygon points="16,4 20,16 16,14 12,16" fill="${c}" opacity="0.9"/>
+    <line x1="8" y1="14" x2="24" y2="14" stroke="${c}" stroke-width="1.5"/>
+    <line x1="12" y1="22" x2="20" y2="22" stroke="${c}" stroke-width="1"/>
+  </svg>`,
 };
 
 interface UnitHtmlData {
@@ -43,6 +85,7 @@ interface UnitHtmlData {
   state: string;
   missiles: number;
   selected: boolean;
+  mode?: string;
 }
 
 interface CityData {
@@ -89,10 +132,6 @@ function factionColor(faction: string): string {
   return faction === 'player' ? PLAYER_COLOR : ENEMY_COLOR;
 }
 
-function factionGlow(faction: string): string {
-  return faction === 'player' ? PLAYER_GLOW : ENEMY_GLOW;
-}
-
 function GlobeRendererInner({
   playerUnits,
   enemyUnits,
@@ -109,8 +148,54 @@ function GlobeRendererInner({
   const onUnitClickRef = useRef(onUnitClick);
   onUnitClickRef.current = onUnitClick;
 
+  // Load country GeoJSON once
+  const [countryFeatures, setCountryFeatures] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch('/countries-110m.geojson')
+      .then(r => r.json())
+      .then(data => {
+        // Tag each feature with its faction
+        const tagged = data.features
+          .map((f: any) => {
+            const faction = getCountryFaction(f.properties.name);
+            if (!faction) return null; // skip unaligned
+            return { ...f, faction };
+          })
+          .filter(Boolean);
+        setCountryFeatures(tagged);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Radar detection ranges by unit type
+  const DETECTION_RANGES: Record<string, number> = {
+    radar: 30,
+    silo: 15,
+    submarine: 12,
+    battleship: 12,
+    carrier: 12,
+    airbase: 10,
+    fleet: 12,
+    bomber: 8,
+  };
+
+  // Filter enemy units through fog of war
+  const visibleEnemies = enemyUnits.filter(enemy => {
+    if (enemy.state === 'destroyed') return true;
+    if (enemy.type === 'submarine' && enemy.stealthed) return false;
+    return playerUnits.some(pu => {
+      if (pu.state === 'destroyed') return false;
+      const range = DETECTION_RANGES[pu.type] ?? 10;
+      return geoDistance(pu.lat, pu.lng, enemy.lat, enemy.lng) < range;
+    });
+  });
+
+  const revealedByLaunch = enemyUnits.filter(enemy => enemy.state === 'launching');
+  const allVisibleEnemies = [...new Set([...visibleEnemies, ...revealedByLaunch])];
+
   // Build HTML element data for units
-  const unitData: UnitHtmlData[] = [...playerUnits, ...enemyUnits].map(u => ({
+  const unitData: UnitHtmlData[] = [...playerUnits, ...allVisibleEnemies].map(u => ({
     id: u.id,
     lat: u.lat,
     lng: u.lng,
@@ -119,6 +204,7 @@ function GlobeRendererInner({
     state: u.state,
     missiles: u.missiles,
     selected: u.id === selectedUnit,
+    mode: u.mode,
   }));
 
   // Build arc data for missiles
@@ -133,8 +219,20 @@ function GlobeRendererInner({
       faction: m.faction,
     }));
 
+  // Build radar coverage rings for player radar/silo units
+  const radarRings: RingData[] = playerUnits
+    .filter(u => u.state !== 'destroyed' && (u.type === 'radar' || u.type === 'silo'))
+    .map(u => ({
+      lat: u.lat,
+      lng: u.lng,
+      maxR: (DETECTION_RANGES[u.type] ?? 10) * 0.35,
+      propagationSpeed: 2,
+      repeatPeriod: 3000,
+      color: u.type === 'radar' ? 'rgba(255,204,0,0.12)' : 'rgba(0,162,255,0.08)',
+    }));
+
   // Build ring data for explosions
-  const ringData: RingData[] = explosions.map(exp => ({
+  const ringData: RingData[] = [...radarRings, ...explosions.map(exp => ({
     lat: exp.lat,
     lng: exp.lng,
     maxR: exp.maxRadius * 8,
@@ -143,7 +241,7 @@ function GlobeRendererInner({
     color: exp.faction === 'player'
       ? `rgba(255,136,0,${exp.alpha})`
       : `rgba(255,17,17,${exp.alpha})`,
-  }));
+  }))];
 
   // Style the globe after ready
   useEffect(() => {
@@ -159,6 +257,8 @@ function GlobeRendererInner({
 
         readyRef.current = true;
         clearInterval(interval);
+
+        globe.pointOfView({ lat: 40, lng: -30, altitude: 2.2 }, 0);
 
         globeMaterial.color = new THREE.Color(0x002a0a);
         globeMaterial.emissive = new THREE.Color(0x001a05);
@@ -198,19 +298,30 @@ function GlobeRendererInner({
     onGlobeClick(lat, lng, 2);
   }, [onGlobeClick]);
 
+  // Forward polygon clicks as globe clicks so territory overlays don't swallow events
+  const handlePolygonClick = useCallback((polygon: any, _event: any, coords: { lat: number; lng: number }) => {
+    onGlobeClick(coords.lat, coords.lng, 0);
+  }, [onGlobeClick]);
+
+  const handlePolygonRightClick = useCallback((polygon: any, _event: any, coords: { lat: number; lng: number }) => {
+    onGlobeClick(coords.lat, coords.lng, 2);
+  }, [onGlobeClick]);
+
   // Create HTML element for each unit
   const createUnitElement = useCallback((d: any) => {
     const color = d.state === 'destroyed' ? '#333333' : factionColor(d.faction);
     const svgFn = UNIT_SVGS[d.type] ?? UNIT_SVGS.silo;
-    const svg = svgFn(color);
+    const svg = svgFn(color, d.mode);
 
     const el = document.createElement('div');
     el.className = `unit-marker unit-${d.type} unit-${d.faction} unit-state-${d.state}`;
     if (d.selected) el.classList.add('unit-selected');
+    if (d.mode) el.classList.add(`unit-mode-${d.mode}`);
 
+    const modeTag = d.type === 'silo' && d.mode ? ` [${d.mode === 'launch' ? 'ICBM' : 'ABM'}]` : '';
     el.innerHTML = `
       <div class="unit-icon">${svg}</div>
-      <div class="unit-label-tag">${d.type.toUpperCase()}</div>
+      <div class="unit-label-tag">${d.type.toUpperCase()}${modeTag}</div>
     `;
 
     el.style.pointerEvents = 'auto';
@@ -242,6 +353,26 @@ function GlobeRendererInner({
         atmosphereColor="#003f10"
         atmosphereAltitude={0.15}
         showGraticules={true}
+
+        // Territory overlay — real country polygons colored by faction
+        polygonsData={countryFeatures}
+        polygonGeoJsonGeometry="geometry"
+        polygonCapColor={(d: any) => {
+          if (d.faction === 'player') return 'rgba(0,100,255,0.08)';
+          if (d.faction === 'enemy') return 'rgba(255,40,40,0.08)';
+          return 'rgba(0,0,0,0)';
+        }}
+        polygonSideColor={() => 'rgba(0,0,0,0)'}
+        polygonStrokeColor={(d: any) => {
+          if (d.faction === 'player') return 'rgba(0,162,255,0.35)';
+          if (d.faction === 'enemy') return 'rgba(255,85,85,0.3)';
+          return 'rgba(0,0,0,0)';
+        }}
+        polygonAltitude={0.006}
+        polygonLabel={(d: any) => `<span style="color:${d.faction === 'player' ? '#00A2FF' : '#FF5555'};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`}
+        polygonsTransitionDuration={0}
+        onPolygonClick={handlePolygonClick}
+        onPolygonRightClick={handlePolygonRightClick}
 
         // HTML elements layer — unit markers
         htmlElementsData={unitData}
@@ -280,7 +411,7 @@ function GlobeRendererInner({
         arcDashAnimateTime={1200}
         arcAltitudeAutoScale={0.45}
 
-        // Rings layer — explosions
+        // Rings layer — explosions + radar
         ringsData={ringData}
         ringLat="lat"
         ringLng="lng"

@@ -11,13 +11,24 @@ const DEFCON_COLORS = ['', '#ff0000', '#ff4400', '#ffaa00', '#ffff00', '#00ff41'
 
 function defconMessage(level: number): string {
   const msgs: Record<number, string> = {
-    5: 'PEACE TIME',
-    4: 'INCREASED MILITARY READINESS',
-    3: 'AIR FORCE READY',
-    2: 'ARMED AND READY',
+    5: 'PEACE TIME — Place your units',
+    4: 'INCREASED READINESS — Radars active, continue placement',
+    3: 'ROUND HOUSE — Bombers can launch, placement locked',
+    2: 'FAST PACE — Naval combat enabled',
     1: 'GLOBAL THERMONUCLEAR WAR',
   };
   return msgs[level] ?? '';
+}
+
+function phaseRestrictions(phase: string): string {
+  const msgs: Record<string, string> = {
+    'placement': 'PLACE UNITS on your territory',
+    'defcon4': 'PLACEMENT + RADAR ACTIVE',
+    'defcon3': 'BOMBERS CAN LAUNCH — No more placement',
+    'defcon2': 'NAVAL COMBAT ENABLED',
+    'combat': 'ALL WEAPONS LIVE',
+  };
+  return msgs[phase] ?? '';
 }
 
 export function App() {
@@ -200,16 +211,24 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
 
     // Left click
     const placement = placementRef.current;
-    if (placement && s.phase === 'placement') {
-      const ok = game.placeUnit(placement, lat, lng);
-      if (ok) {
+    if (placement && (s.phase === 'placement' || s.phase === 'defcon4')) {
+      const result = game.placeUnit(placement, lat, lng);
+      if (result === true) {
         showMsg(`${placement.toUpperCase()} placed at [${lat.toFixed(1)}, ${lng.toFixed(1)}]`);
+      } else if (typeof result === 'string') {
+        showMsg(result);
       } else {
         showMsg(`Cannot place more ${placement.toUpperCase()} units`);
       }
     } else if (s.selectedUnit && s.defcon === 1) {
       if (game.launchMissileAt(lat, lng)) {
         showMsg('NUCLEAR MISSILE LAUNCHED');
+      } else {
+        // Check if silo is in defense mode
+        const selUnit = s.playerUnits.find(u => u.id === s.selectedUnit);
+        if (selUnit?.type === 'silo' && selUnit.mode === 'defense') {
+          showMsg('SILO IN ABM DEFENSE MODE — Right-click silo to switch to ICBM');
+        }
       }
     } else {
       game.deselectAll();
@@ -218,14 +237,28 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
   }, [showMsg]);
 
   // Unit click handler
-  const handleUnitClick = useCallback((unitId: string, _button: number) => {
+  const handleUnitClick = useCallback((unitId: string, button: number) => {
     const game = gameRef.current;
     if (!game) return;
     const unit = game.state.playerUnits.find(u => u.id === unitId);
     if (unit) {
+      // Double-click or right-click on silo toggles mode
+      if (unit.type === 'silo' && button === 2) {
+        game.toggleSiloMode(unitId);
+        const newMode = unit.mode === 'launch' ? 'defense' : 'launch';
+        showMsg(`SILO MODE: ${newMode === 'launch' ? 'ICBM LAUNCH' : 'ABM DEFENSE'}`);
+        return;
+      }
       game.selectUnit(unitId);
       setCurrentPlacement(null);
-      showMsg(`Selected ${unit.type.toUpperCase()} — ${unit.missiles} missiles remaining`);
+      if (unit.type === 'silo' && unit.mode === 'launch' && game.state.defcon === 1) {
+        showMsg(`SELECT TARGET — ${unit.missiles} missiles remaining`);
+      } else if (unit.type === 'silo') {
+        const modeStr = unit.mode === 'launch' ? 'ICBM' : 'ABM';
+        showMsg(`Selected SILO [${modeStr}] — ${unit.missiles} missiles remaining`);
+      } else {
+        showMsg(`Selected ${unit.type.toUpperCase()} — ${unit.missiles} missiles remaining`);
+      }
     }
   }, [showMsg]);
 
@@ -315,20 +348,21 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
                 ? `AUTO: ${Math.ceil(state.defconTimer)}s`
                 : state.defcon === 1 ? 'WAR' : ''}
             </div>
+            <div id="phase-info">{phaseRestrictions(state.phase)}</div>
           </div>
 
           {/* Score panel */}
           <div id="score-panel">
             <div className="score-row">
-              <span className="score-label">YOU KILLED</span>
-              <span className="score-val player-score">{fmtPop(state.playerScore)}</span>
+              <span className="score-label">ENEMY MEGADEATHS</span>
+              <span className="score-val player-score">{fmtPop(state.playerScore / 2)}</span>
             </div>
             <div className="score-row">
-              <span className="score-label">LOSSES</span>
-              <span className="score-val enemy-score">{fmtPop(state.enemyScore)}</span>
+              <span className="score-label">YOUR MEGADEATHS</span>
+              <span className="score-val enemy-score">{fmtPop(state.enemyScore / 2)}</span>
             </div>
             <div className="score-row">
-              <span className="score-label">NET SCORE</span>
+              <span className="score-label">SCORE</span>
               <span className="score-val" style={{ color: netScore >= 0 ? 'var(--green)' : 'var(--red)' }}>
                 {netScore >= 0 ? '+' : ''}{netScore}
               </span>
@@ -349,29 +383,69 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
           <div id="unit-panel">
             <div className="panel-title">UNITS</div>
             <div id="unit-list">
-              {(['silo', 'fleet', 'radar', 'bomber'] as UnitType[]).map(type => {
+              {(['silo', 'radar', 'airbase', 'submarine', 'battleship', 'carrier', 'bomber'] as UnitType[]).map(type => {
                 const units = state.playerUnits.filter(u => u.type === type);
+                if (units.length === 0 && (type === 'bomber' || type === 'fleet')) return null;
                 const cfg = UNIT_CONFIGS[type];
                 const totalMissiles = units.reduce((s, u) => s + u.missiles, 0);
                 const alive = units.filter(u => u.state !== 'destroyed').length;
                 const selected = units.some(u => u.id === state.selectedUnit);
 
                 return (
-                  <div
-                    key={type}
-                    className={`unit-item${units.length === 0 ? ' depleted' : ''}${selected ? ' selected' : ''}`}
-                    onClick={() => {
-                      const liveUnit = units.find(u => u.state !== 'destroyed');
-                      if (liveUnit) {
-                        gameRef.current?.selectUnit(liveUnit.id);
-                        setCurrentPlacement(null);
-                        showMsg(`Selected ${cfg.label}`);
-                      }
-                    }}
-                  >
-                    <span className="unit-icon">{cfg.icon}</span>
-                    <span className="unit-name">{cfg.label}</span>
-                    <span className="unit-count">{alive}/{units.length} • 🚀{totalMissiles}</span>
+                  <div key={type}>
+                    <div
+                      className={`unit-item${units.length === 0 ? ' depleted' : ''}${selected ? ' selected' : ''}`}
+                      onClick={() => {
+                        const liveUnit = units.find(u => u.state !== 'destroyed');
+                        if (liveUnit) {
+                          gameRef.current?.selectUnit(liveUnit.id);
+                          setCurrentPlacement(null);
+                          if (liveUnit.type === 'silo' && liveUnit.mode === 'launch' && state.defcon === 1) {
+                            showMsg('SELECT TARGET');
+                          } else {
+                            showMsg(`Selected ${cfg.label}`);
+                          }
+                        }
+                      }}
+                    >
+                      <span className="unit-icon">{cfg.icon}</span>
+                      <span className="unit-name">{cfg.label}</span>
+                      <span className="unit-count">{alive}/{units.length}{totalMissiles > 0 ? ` • 🚀${totalMissiles}` : ''}</span>
+                    </div>
+                    {/* Silo mode toggle */}
+                    {type === 'silo' && units.length > 0 && state.defcon <= 1 && (
+                      <div className="silo-mode-controls">
+                        {units.filter(u => u.state !== 'destroyed').map((silo, i) => (
+                          <div
+                            key={silo.id}
+                            className={`silo-mode-btn ${silo.mode === 'launch' ? 'mode-launch' : 'mode-defense'}${silo.id === state.selectedUnit ? ' active' : ''}`}
+                            onClick={() => {
+                              gameRef.current?.toggleSiloMode(silo.id);
+                              showMsg(`SILO ${i+1}: ${silo.mode === 'launch' ? 'ABM DEFENSE' : 'ICBM LAUNCH'}`);
+                            }}
+                          >
+                            S{i+1}: {silo.mode === 'launch' ? 'ICBM' : 'ABM'} ({silo.missiles})
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {/* Airbase/Carrier launch controls */}
+                    {(type === 'airbase' || type === 'carrier') && units.length > 0 && state.defcon <= 3 && (
+                      <div className="silo-mode-controls">
+                        {units.filter(u => u.state !== 'destroyed').map((base, i) => (
+                          <div
+                            key={base.id}
+                            className={`silo-mode-btn mode-launch${base.id === state.selectedUnit ? ' active' : ''}`}
+                            onClick={() => {
+                              gameRef.current?.launchBomberFrom(base.id);
+                              showMsg(`BOMBER LAUNCHED from ${cfg.label} ${i+1}`);
+                            }}
+                          >
+                            {type === 'airbase' ? 'A' : 'C'}{i+1}: LAUNCH BOMBER ({(base.bombersLaunched ?? 0)}/3)
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -379,11 +453,11 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
           </div>
 
           {/* Placement panel */}
-          {state.phase === 'placement' && (
+          {(state.phase === 'placement' || state.phase === 'defcon4') && (
             <div id="placement-panel">
               <div className="panel-title">PLACE UNIT</div>
               <div id="placement-options">
-                {(['silo', 'fleet', 'radar', 'bomber'] as UnitType[]).map(type => {
+                {(['silo', 'radar', 'airbase', 'submarine', 'battleship', 'carrier'] as UnitType[]).map(type => {
                   const cfg = UNIT_CONFIGS[type];
                   const placed = state.playerUnits.filter(u => u.type === type).length;
                   const max = PLACEMENT_LIMITS[type];
@@ -462,27 +536,53 @@ function EndgameOverlay({
   onMainMenu: () => void;
 }) {
   const won = state.playerScore > state.enemyScore;
-  const tied = state.playerScore === state.enemyScore;
-  const title = tied ? 'STALEMATE' : won ? 'PYRRHIC VICTORY' : 'DEFEAT';
+  const tied = Math.abs(state.playerScore - state.enemyScore) < 0.5;
+  const title = tied ? 'MUTUAL ASSURED DESTRUCTION' : won ? 'PYRRHIC VICTORY' : 'DEFEAT';
   const titleColor = tied ? 'var(--yellow)' : won ? 'var(--green)' : 'var(--red)';
 
-  const survivingPlayerCities = state.cities.filter(c => c.faction === 'player' && c.alive).length;
-  const survivingEnemyCities = state.cities.filter(c => c.faction === 'enemy' && c.alive).length;
-  const totalPlayerCities = state.cities.filter(c => c.faction === 'player').length;
-  const totalEnemyCities = state.cities.filter(c => c.faction === 'enemy').length;
-  const netScore = Math.round((state.playerScore - state.enemyScore) * 10);
+  const playerCities = state.cities.filter(c => c.faction === 'player');
+  const enemyCities = state.cities.filter(c => c.faction === 'enemy');
+  const survivingPlayerCities = playerCities.filter(c => c.alive).length;
+  const survivingEnemyCities = enemyCities.filter(c => c.alive).length;
+  const netScore = Math.round(state.playerScore - state.enemyScore);
+
+  // Calculate total megadeaths
+  const enemyMegadeaths = state.totalEnemyPop - enemyCities.reduce((s, c) => s + c.population, 0);
+  const playerMegadeaths = state.totalPlayerPop - playerCities.reduce((s, c) => s + c.population, 0);
 
   return (
     <div id="endgame-overlay">
       <div id="endgame-panel">
         <div id="endgame-title" style={{ color: titleColor }}>{title}</div>
+        <div className="endgame-subtitle">EVERYBODY DIES</div>
         <div id="endgame-stats">
-          <div className="stat-row"><span className="stat-label">ENEMY CASUALTIES</span><span className="stat-val red">{fmtPop(state.playerScore)}</span></div>
-          <div className="stat-row"><span className="stat-label">YOUR CASUALTIES</span><span className="stat-val red">{fmtPop(state.enemyScore)}</span></div>
-          <div className="stat-row"><span className="stat-label">NET SCORE</span><span className="stat-val" style={{ color: netScore >= 0 ? 'var(--green)' : 'var(--red)' }}>{netScore >= 0 ? '+' : ''}{netScore}</span></div>
-          <div className="stat-row"><span className="stat-label">YOUR CITIES SURVIVING</span><span className="stat-val">{survivingPlayerCities}/{totalPlayerCities}</span></div>
-          <div className="stat-row"><span className="stat-label">ENEMY CITIES SURVIVING</span><span className="stat-val">{survivingEnemyCities}/{totalEnemyCities}</span></div>
-          <div className="stat-row"><span className="stat-label">WAR DURATION</span><span className="stat-val">{Math.round(state.gameTime)}s</span></div>
+          <div className="stat-row"><span className="stat-label">ENEMY MEGADEATHS</span><span className="stat-val red">{fmtPop(enemyMegadeaths)}</span></div>
+          <div className="stat-row"><span className="stat-label">YOUR MEGADEATHS</span><span className="stat-val red">{fmtPop(playerMegadeaths)}</span></div>
+          <div className="stat-row"><span className="stat-label">FINAL SCORE</span><span className="stat-val" style={{ color: netScore >= 0 ? 'var(--green)' : 'var(--red)' }}>{netScore >= 0 ? '+' : ''}{netScore}</span></div>
+          <div className="stat-row"><span className="stat-label">YOUR CITIES</span><span className="stat-val">{survivingPlayerCities}/{playerCities.length}</span></div>
+          <div className="stat-row"><span className="stat-label">ENEMY CITIES</span><span className="stat-val">{survivingEnemyCities}/{enemyCities.length}</span></div>
+          <div className="stat-row"><span className="stat-label">WAR DURATION</span><span className="stat-val">{Math.floor(state.gameTime / 60)}m {Math.round(state.gameTime % 60)}s</span></div>
+        </div>
+        {/* Per-city casualty breakdown */}
+        <div id="endgame-cities">
+          <div className="city-breakdown">
+            <div className="breakdown-title" style={{ color: 'var(--player)' }}>YOUR CITIES</div>
+            {playerCities.map(c => (
+              <div key={c.id} className="city-row">
+                <span className={`city-name ${c.alive ? '' : 'city-dead'}`}>{c.name}</span>
+                <span className="city-status">{c.alive ? `${fmtPop(c.population)} surviving` : 'DESTROYED'}</span>
+              </div>
+            ))}
+          </div>
+          <div className="city-breakdown">
+            <div className="breakdown-title" style={{ color: 'var(--enemy)' }}>ENEMY CITIES</div>
+            {enemyCities.map(c => (
+              <div key={c.id} className="city-row">
+                <span className={`city-name ${c.alive ? '' : 'city-dead'}`}>{c.name}</span>
+                <span className="city-status">{c.alive ? `${fmtPop(c.population)} surviving` : 'DESTROYED'}</span>
+              </div>
+            ))}
+          </div>
         </div>
         <button className="menu-btn" onClick={onPlayAgain}>PLAY AGAIN</button>
         <button className="menu-btn" onClick={onMainMenu}>MAIN MENU</button>

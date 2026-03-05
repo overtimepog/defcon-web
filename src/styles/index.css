@@ -311,6 +311,13 @@ body {
   margin-top: 4px;
   letter-spacing: 0.15em;
 }
+#phase-info {
+  font-size: 8px;
+  color: var(--green-dim);
+  margin-top: 4px;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
+}
 
 /* Score panel */
 #score-panel {
@@ -506,6 +513,49 @@ body {
 #endgame-stats .stat-val { font-family: 'Orbitron', monospace; color: var(--green); }
 #endgame-stats .stat-val.red { color: var(--red); }
 
+.endgame-subtitle {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  color: var(--green-dim);
+  letter-spacing: 0.3em;
+  opacity: 0.7;
+}
+
+#endgame-cities {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: 100%;
+}
+.city-breakdown {
+  border: 1px solid var(--border);
+  padding: 8px;
+  background: rgba(0,20,5,0.4);
+}
+.breakdown-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  margin-bottom: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+.city-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  padding: 2px 0;
+  color: #aaffaa;
+}
+.city-name.city-dead {
+  text-decoration: line-through;
+  color: var(--red-dim);
+}
+.city-status {
+  color: var(--green-dim);
+  font-size: 9px;
+}
+
 .hidden { display: none !important; }
 
 /* Scrollbar */
@@ -659,3 +709,54 @@ body {
 /* ---- HUD faction-colored scores ---- */
 .score-val.player-score { color: var(--player); text-shadow: 0 0 8px var(--player); }
 .score-val.enemy-score { color: var(--enemy); text-shadow: 0 0 8px var(--enemy); }
+
+/* ---- Silo mode controls ---- */
+.silo-mode-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px 4px 28px;
+}
+.silo-mode-btn {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  padding: 3px 6px;
+  cursor: pointer;
+  border: 1px solid rgba(0,255,65,0.2);
+  transition: all 0.15s;
+}
+.silo-mode-btn:hover {
+  background: rgba(0,255,65,0.1);
+  border-color: var(--green);
+}
+.silo-mode-btn.active {
+  border-color: var(--player);
+  background: rgba(0,162,255,0.15);
+}
+.silo-mode-btn.mode-launch {
+  color: var(--red);
+  border-color: rgba(255,85,85,0.3);
+}
+.silo-mode-btn.mode-launch:hover {
+  background: rgba(255,0,0,0.1);
+  border-color: var(--red);
+}
+.silo-mode-btn.mode-defense {
+  color: var(--player);
+  border-color: rgba(0,162,255,0.3);
+}
+.silo-mode-btn.mode-defense:hover {
+  background: rgba(0,162,255,0.1);
+  border-color: var(--player);
+}
+
+/* Silo mode icon on globe */
+.unit-mode-launch .unit-label-tag {
+  color: var(--red) !important;
+  border-color: rgba(255,85,85,0.5) !important;
+}
+.unit-mode-defense .unit-label-tag {
+  color: var(--player) !important;
+  border-color: rgba(0,162,255,0.5) !important;
+}
