@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DEFCON — Global Thermonuclear War</title>
+    <link rel="stylesheet" href="./src/styles/index.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Main Menu -->
+      <div id="main-menu" class="screen active">
+        <div class="menu-bg"></div>
+        <div class="menu-content">
+          <div class="title-block">
+            <div class="title-defcon">DEFCON</div>
+            <div class="title-sub">GLOBAL THERMONUCLEAR WAR</div>
+            <div class="title-tagline">Everybody Dies.</div>
+          </div>
+          <div class="menu-buttons">
+            <button class="menu-btn" id="btn-new-game">NEW GAME</button>
+            <button class="menu-btn" id="btn-how-to-play">HOW TO PLAY</button>
+          </div>
+          <div class="menu-footer">
+            <span>Inspired by DEFCON by Introversion Software</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- How To Play -->
+      <div id="how-to-play-screen" class="screen">
+        <div class="htp-content">
+          <h2>HOW TO PLAY</h2>
+          <div class="htp-grid">
+            <div class="htp-section">
+              <h3>OBJECTIVE</h3>
+              <p>Annihilate the enemy population while minimizing your own casualties. Score points for enemy cities destroyed. Lose points for your own population killed.</p>
+            </div>
+            <div class="htp-section">
+              <h3>UNITS</h3>
+              <ul>
+                <li><span class="unit-label navy">FLEET</span> — Naval fleet with nukes. Right-click to launch missiles.</li>
+                <li><span class="unit-label silo">SILO</span> — Ground launch site. Click to activate/launch.</li>
+                <li><span class="unit-label radar">RADAR</span> — Detects incoming enemy missiles.</li>
+                <li><span class="unit-label bomber">BOMBER</span> — Air unit carrying nuclear warheads.</li>
+              </ul>
+            </div>
+            <div class="htp-section">
+              <h3>GAME PHASES</h3>
+              <ul>
+                <li><strong>DEFCON 5-3:</strong> Place your units strategically.</li>
+                <li><strong>DEFCON 2:</strong> Position fleets, arm silos.</li>
+                <li><strong>DEFCON 1:</strong> Launch nuclear strikes!</li>
+              </ul>
+            </div>
+            <div class="htp-section">
+              <h3>CONTROLS</h3>
+              <ul>
+                <li><strong>Left Click:</strong> Select / Place unit</li>
+                <li><strong>Right Click:</strong> Launch missile / Set target</li>
+                <li><strong>Scroll:</strong> Zoom in/out</li>
+                <li><strong>Drag:</strong> Pan the globe</li>
+                <li><strong>ESC:</strong> Deselect</li>
+              </ul>
+            </div>
+          </div>
+          <button class="menu-btn" id="btn-back-menu">BACK TO MENU</button>
+        </div>
+      </div>
+
+      <!-- Game Screen -->
+      <div id="game-screen" class="screen">
+        <div id="globe-container"></div>
+
+        <!-- HUD -->
+        <div id="hud">
+          <div id="hud-left">
+            <div id="defcon-display">
+              <div class="defcon-label">DEFCON</div>
+              <div id="defcon-number">5</div>
+              <div id="defcon-timer"></div>
+            </div>
+            <div id="score-panel">
+              <div class="score-row">
+                <span class="score-label">YOU KILLED</span>
+                <span id="score-enemy" class="score-val enemy-score">0M</span>
+              </div>
+              <div class="score-row">
+                <span class="score-label">LOSSES</span>
+                <span id="score-own" class="score-val own-score">0M</span>
+              </div>
+              <div class="score-row">
+                <span class="score-label">NET SCORE</span>
+                <span id="score-net" class="score-val">0</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="hud-top">
+            <div id="game-message"></div>
+          </div>
+
+          <div id="hud-right">
+            <div id="unit-panel">
+              <div class="panel-title">UNITS</div>
+              <div id="unit-list"></div>
+            </div>
+            <div id="placement-panel" class="hidden">
+              <div class="panel-title">PLACE UNIT</div>
+              <div id="placement-options"></div>
+            </div>
+          </div>
+
+          <div id="hud-bottom">
+            <div id="missile-counts">
+              <span>MISSILES: <span id="missile-count">0</span></span>
+              <span>NUKES IN AIR: <span id="nukes-in-air">0</span></span>
+            </div>
+            <div id="bottom-actions">
+              <button class="action-btn" id="btn-advance-defcon">ADVANCE DEFCON</button>
+              <button class="action-btn danger" id="btn-launch-all">LAUNCH ALL</button>
+              <button class="action-btn" id="btn-end-game">END GAME</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Endgame overlay -->
+        <div id="endgame-overlay" class="hidden">
+          <div id="endgame-panel">
+            <div id="endgame-title"></div>
+            <div id="endgame-stats"></div>
+            <button class="menu-btn" id="btn-play-again">PLAY AGAIN</button>
+            <button class="menu-btn" id="btn-main-menu-end">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
