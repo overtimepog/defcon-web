@@ -7,9 +7,13 @@
   --green-dark: #003310;
   --red: #ff2222;
   --red-dim: #aa0000;
-  --blue: #2288ff;
-  --blue-dim: #1155aa;
+  --blue: #00A2FF;
+  --blue-dim: #0066aa;
   --yellow: #ffcc00;
+  --player: #00A2FF;
+  --player-glow: #00FFCC;
+  --enemy: #FF5555;
+  --enemy-glow: #FF7777;
   --bg: #000a00;
   --panel-bg: rgba(0, 20, 5, 0.92);
   --border: rgba(0,255,65,0.3);
@@ -522,3 +526,136 @@ body {
   letter-spacing: 0.08em;
   max-width: 180px;
 }
+
+/* ---- UNIT MARKERS ON GLOBE ---- */
+.unit-marker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate(-50%, -50%);
+  transition: filter 0.2s;
+}
+
+.unit-marker .unit-icon {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.unit-marker .unit-icon svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+
+.unit-marker .unit-label-tag {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 0.15em;
+  padding: 1px 4px;
+  margin-top: 2px;
+  background: rgba(0,0,0,0.7);
+  white-space: nowrap;
+}
+
+/* Faction colors for labels */
+.unit-marker.unit-player .unit-label-tag {
+  color: var(--player);
+  border: 1px solid rgba(0,162,255,0.4);
+}
+.unit-marker.unit-enemy .unit-label-tag {
+  color: var(--enemy);
+  border: 1px solid rgba(255,85,85,0.4);
+}
+
+/* Player unit glow */
+.unit-marker.unit-player .unit-icon svg {
+  filter: drop-shadow(0 0 6px rgba(0,162,255,0.7));
+}
+/* Enemy unit glow */
+.unit-marker.unit-enemy .unit-icon svg {
+  filter: drop-shadow(0 0 6px rgba(255,85,85,0.7));
+}
+
+/* ---- Unit state animations ---- */
+
+/* Idle — subtle slow pulse */
+.unit-state-idle .unit-icon {
+  animation: unit-idle 2s ease-in-out infinite;
+}
+@keyframes unit-idle {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.05); opacity: 1; }
+}
+
+/* Armed — bright pulsing glow */
+.unit-state-armed .unit-icon {
+  animation: unit-armed 0.8s ease-in-out infinite;
+}
+.unit-marker.unit-player.unit-state-armed .unit-icon svg {
+  filter: drop-shadow(0 0 10px rgba(0,255,204,0.9)) drop-shadow(0 0 20px rgba(0,162,255,0.6));
+}
+.unit-marker.unit-enemy.unit-state-armed .unit-icon svg {
+  filter: drop-shadow(0 0 10px rgba(255,119,119,0.9)) drop-shadow(0 0 20px rgba(255,85,85,0.6));
+}
+@keyframes unit-armed {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.15); }
+}
+
+/* Launching — flash */
+.unit-state-launching .unit-icon {
+  animation: unit-launch 0.3s ease-out;
+}
+@keyframes unit-launch {
+  0% { transform: scale(1); filter: brightness(3); }
+  100% { transform: scale(1.1); filter: brightness(1); }
+}
+
+/* Destroyed — dim and fade */
+.unit-state-destroyed {
+  opacity: 0.25;
+  pointer-events: none;
+}
+.unit-state-destroyed .unit-icon {
+  animation: none;
+  filter: grayscale(1) brightness(0.3);
+}
+
+/* Selected unit — bright white outline + scale up */
+.unit-marker.unit-selected .unit-icon {
+  animation: unit-selected 1s ease-in-out infinite !important;
+}
+.unit-marker.unit-selected .unit-icon svg {
+  filter: drop-shadow(0 0 8px #ffffff) drop-shadow(0 0 16px rgba(255,255,255,0.5)) !important;
+}
+.unit-marker.unit-selected .unit-label-tag {
+  color: #fff !important;
+  border-color: rgba(255,255,255,0.6) !important;
+  background: rgba(0,0,0,0.85);
+}
+@keyframes unit-selected {
+  0%, 100% { transform: scale(1.1); }
+  50% { transform: scale(1.25); }
+}
+
+/* ---- Placement mode cursor ---- */
+#globe-container.placement-active {
+  cursor: crosshair;
+}
+#globe-container.placement-active canvas {
+  cursor: crosshair !important;
+}
+
+/* ---- Placement panel active highlight ---- */
+.place-opt.active {
+  background: rgba(0,162,255,0.2) !important;
+  border-color: var(--player) !important;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(0,162,255,0.3);
+}
+
+/* ---- HUD faction-colored scores ---- */
+.score-val.player-score { color: var(--player); text-shadow: 0 0 8px var(--player); }
+.score-val.enemy-score { color: var(--enemy); text-shadow: 0 0 8px var(--enemy); }

@@ -1,0 +1,492 @@
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Game } from './game';
+import { GlobeRenderer } from './GlobeRenderer';
+import type { GameState, UnitType } from './definitions';
+import { UNIT_CONFIGS, PLACEMENT_LIMITS } from './definitions';
+import { fmtPop } from './utils';
+
+type Screen = 'menu' | 'how-to-play' | 'game';
+
+const DEFCON_COLORS = ['', '#ff0000', '#ff4400', '#ffaa00', '#ffff00', '#00ff41'];
+
+function defconMessage(level: number): string {
+  const msgs: Record<number, string> = {
+    5: 'PEACE TIME',
+    4: 'INCREASED MILITARY READINESS',
+    3: 'AIR FORCE READY',
+    2: 'ARMED AND READY',
+    1: 'GLOBAL THERMONUCLEAR WAR',
+  };
+  return msgs[level] ?? '';
+}
+
+export function App() {
+  const [screen, setScreen] = useState<Screen>('menu');
+
+  return (
+    <div id="app">
+      {screen === 'menu' && <MainMenu onNewGame={() => setScreen('game')} onHowToPlay={() => setScreen('how-to-play')} />}
+      {screen === 'how-to-play' && <HowToPlay onBack={() => setScreen('menu')} />}
+      {screen === 'game' && <GameScreen onMainMenu={() => setScreen('menu')} />}
+    </div>
+  );
+}
+
+// ---- Main Menu ----
+
+function MainMenu({ onNewGame, onHowToPlay }: { onNewGame: () => void; onHowToPlay: () => void }) {
+  return (
+    <div className="screen active">
+      <div className="menu-bg" />
+      <div className="menu-content">
+        <div className="title-block">
+          <div className="title-defcon">DEFCON</div>
+          <div className="title-sub">GLOBAL THERMONUCLEAR WAR</div>
+          <div className="title-tagline">Everybody Dies.</div>
+        </div>
+        <div className="menu-buttons">
+          <button className="menu-btn" onClick={onNewGame}>NEW GAME</button>
+          <button className="menu-btn" onClick={onHowToPlay}>HOW TO PLAY</button>
+        </div>
+        <div className="menu-footer">
+          <span>Inspired by DEFCON by Introversion Software</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- How To Play ----
+
+function HowToPlay({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="screen active" id="how-to-play-screen">
+      <div className="htp-content">
+        <h2>HOW TO PLAY</h2>
+        <div className="htp-grid">
+          <div className="htp-section">
+            <h3>OBJECTIVE</h3>
+            <p>Annihilate the enemy population while minimizing your own casualties. Score points for enemy cities destroyed. Lose points for your own population killed.</p>
+          </div>
+          <div className="htp-section">
+            <h3>UNITS</h3>
+            <ul>
+              <li><span className="unit-label navy">FLEET</span> — Naval fleet with nukes. Right-click to launch missiles.</li>
+              <li><span className="unit-label silo">SILO</span> — Ground launch site. Click to activate/launch.</li>
+              <li><span className="unit-label radar">RADAR</span> — Detects incoming enemy missiles.</li>
+              <li><span className="unit-label bomber">BOMBER</span> — Air unit carrying nuclear warheads.</li>
+            </ul>
+          </div>
+          <div className="htp-section">
+            <h3>GAME PHASES</h3>
+            <ul>
+              <li><strong>DEFCON 5-3:</strong> Place your units strategically.</li>
+              <li><strong>DEFCON 2:</strong> Position fleets, arm silos.</li>
+              <li><strong>DEFCON 1:</strong> Launch nuclear strikes!</li>
+            </ul>
+          </div>
+          <div className="htp-section">
+            <h3>CONTROLS</h3>
+            <ul>
+              <li><strong>Left Click:</strong> Select / Place unit</li>
+              <li><strong>Right Click:</strong> Launch missile / Set target</li>
+              <li><strong>Scroll:</strong> Zoom in/out</li>
+              <li><strong>Drag:</strong> Pan the globe</li>
+              <li><strong>ESC:</strong> Deselect</li>
+            </ul>
+          </div>
+        </div>
+        <button className="menu-btn" onClick={onBack}>BACK TO MENU</button>
+      </div>
+    </div>
+  );
+}
+
+// ---- Game Screen ----
+
+interface MessageState {
+  text: string;
+  visible: boolean;
+}
+
+function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
+  const gameRef = useRef<Game | null>(null);
+  const animRef = useRef<number>(0);
+  const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [state, setState] = useState<GameState | null>(null);
+  const [currentPlacement, setCurrentPlacement] = useState<UnitType | null>(null);
+  const [message, setMessage] = useState<MessageState>({ text: '', visible: false });
+  const [showEndgame, setShowEndgame] = useState(false);
+
+  // Refs for latest values in callbacks
+  const placementRef = useRef(currentPlacement);
+  placementRef.current = currentPlacement;
+  const endgameShownRef = useRef(false);
+
+  const showMsg = useCallback((text: string, duration = 3000) => {
+    setMessage({ text, visible: true });
+    if (msgTimerRef.current) clearTimeout(msgTimerRef.current);
+    msgTimerRef.current = setTimeout(() => {
+      setMessage(m => ({ ...m, visible: false }));
+    }, duration);
+  }, []);
+
+  // Initialize game + loop
+  useEffect(() => {
+    const game = new Game();
+    gameRef.current = game;
+    endgameShownRef.current = false;
+
+    // Initial message
+    setTimeout(() => {
+      showMsg('DEFCON 5 — Select a unit type from PLACE UNIT panel, then click the globe.', 6000);
+    }, 500);
+
+    const loop = (time: number) => {
+      game.update(time);
+      const s = game.state;
+
+      // Create snapshot with new array refs for React
+      setState({
+        ...s,
+        playerUnits: [...s.playerUnits],
+        enemyUnits: [...s.enemyUnits],
+        missiles: [...s.missiles],
+        explosions: [...s.explosions],
+        cities: [...s.cities],
+      });
+
+      if (s.phase === 'ended' && !endgameShownRef.current) {
+        endgameShownRef.current = true;
+        setTimeout(() => setShowEndgame(true), 1000);
+      }
+
+      animRef.current = requestAnimationFrame(loop);
+    };
+    animRef.current = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(animRef.current);
+    };
+  }, [showMsg]);
+
+  // Keyboard handler
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        gameRef.current?.deselectAll();
+        setCurrentPlacement(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
+
+  // Globe click handler
+  const handleGlobeClick = useCallback((lat: number, lng: number, button: number) => {
+    const game = gameRef.current;
+    if (!game) return;
+    const s = game.state;
+
+    if (button === 2) {
+      if (s.defcon === 1 && s.selectedUnit) {
+        if (game.launchMissileAt(lat, lng)) {
+          showMsg('NUCLEAR MISSILE LAUNCHED');
+        }
+      }
+      return;
+    }
+
+    // Left click
+    const placement = placementRef.current;
+    if (placement && s.phase === 'placement') {
+      const ok = game.placeUnit(placement, lat, lng);
+      if (ok) {
+        showMsg(`${placement.toUpperCase()} placed at [${lat.toFixed(1)}, ${lng.toFixed(1)}]`);
+      } else {
+        showMsg(`Cannot place more ${placement.toUpperCase()} units`);
+      }
+    } else if (s.selectedUnit && s.defcon === 1) {
+      if (game.launchMissileAt(lat, lng)) {
+        showMsg('NUCLEAR MISSILE LAUNCHED');
+      }
+    } else {
+      game.deselectAll();
+      setCurrentPlacement(null);
+    }
+  }, [showMsg]);
+
+  // Unit click handler
+  const handleUnitClick = useCallback((unitId: string, _button: number) => {
+    const game = gameRef.current;
+    if (!game) return;
+    const unit = game.state.playerUnits.find(u => u.id === unitId);
+    if (unit) {
+      game.selectUnit(unitId);
+      setCurrentPlacement(null);
+      showMsg(`Selected ${unit.type.toUpperCase()} — ${unit.missiles} missiles remaining`);
+    }
+  }, [showMsg]);
+
+  // Placement selection handler
+  const handlePlacement = useCallback((type: UnitType) => {
+    setCurrentPlacement(prev => {
+      const next = prev === type ? null : type;
+      if (next) {
+        gameRef.current?.deselectAll();
+        showMsg(`Click globe to place ${next.toUpperCase()}`);
+      }
+      return next;
+    });
+  }, [showMsg]);
+
+  // Action handlers
+  const handleAdvanceDefcon = useCallback(() => {
+    const game = gameRef.current;
+    if (!game) return;
+    if (game.state.defcon > 1) {
+      game.advanceDefcon();
+      showMsg(`DEFCON ${game.state.defcon} — ${defconMessage(game.state.defcon)}`);
+    }
+  }, [showMsg]);
+
+  const handleLaunchAll = useCallback(() => {
+    const game = gameRef.current;
+    if (!game) return;
+    if (game.state.defcon === 1) {
+      game.launchAllMissiles();
+      showMsg('GLOBAL THERMONUCLEAR LAUNCH SEQUENCE INITIATED');
+    } else {
+      showMsg('CANNOT LAUNCH — DEFCON 1 REQUIRED');
+    }
+  }, [showMsg]);
+
+  const handleEndGame = useCallback(() => {
+    gameRef.current?.endGame();
+  }, []);
+
+  const handlePlayAgain = useCallback(() => {
+    setShowEndgame(false);
+    endgameShownRef.current = false;
+    const game = new Game();
+    gameRef.current = game;
+    setCurrentPlacement(null);
+    showMsg('DEFCON 5 — Select a unit type from PLACE UNIT panel, then click the globe.', 6000);
+  }, [showMsg]);
+
+  if (!state) return null;
+
+  const netScore = Math.round((state.playerScore - state.enemyScore) * 10);
+  const missileCount = state.playerUnits.reduce((s, u) => s + u.missiles, 0);
+  const nukesInAir = state.missiles.filter(m => m.state === 'flying').length;
+
+  return (
+    <div className="screen active" id="game-screen">
+      <GlobeRenderer
+        playerUnits={state.playerUnits}
+        enemyUnits={state.enemyUnits}
+        selectedUnit={state.selectedUnit}
+        cities={state.cities}
+        missiles={state.missiles}
+        explosions={state.explosions}
+        onGlobeClick={handleGlobeClick}
+        onUnitClick={handleUnitClick}
+        placementMode={currentPlacement !== null}
+      />
+
+      {/* HUD */}
+      <div id="hud">
+        <div id="hud-left">
+          {/* DEFCON display */}
+          <div id="defcon-display">
+            <div className="defcon-label">DEFCON</div>
+            <div
+              id="defcon-number"
+              style={{
+                color: DEFCON_COLORS[state.defcon],
+                textShadow: `0 0 20px ${DEFCON_COLORS[state.defcon]}, 0 0 40px ${DEFCON_COLORS[state.defcon]}66`,
+              }}
+            >
+              {state.defcon}
+            </div>
+            <div id="defcon-timer">
+              {state.defcon > 1 && state.defconTimer > 0
+                ? `AUTO: ${Math.ceil(state.defconTimer)}s`
+                : state.defcon === 1 ? 'WAR' : ''}
+            </div>
+          </div>
+
+          {/* Score panel */}
+          <div id="score-panel">
+            <div className="score-row">
+              <span className="score-label">YOU KILLED</span>
+              <span className="score-val player-score">{fmtPop(state.playerScore)}</span>
+            </div>
+            <div className="score-row">
+              <span className="score-label">LOSSES</span>
+              <span className="score-val enemy-score">{fmtPop(state.enemyScore)}</span>
+            </div>
+            <div className="score-row">
+              <span className="score-label">NET SCORE</span>
+              <span className="score-val" style={{ color: netScore >= 0 ? 'var(--green)' : 'var(--red)' }}>
+                {netScore >= 0 ? '+' : ''}{netScore}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Top message */}
+        <div id="hud-top">
+          <div id="game-message" className={message.visible ? 'visible' : ''}>
+            {message.text}
+          </div>
+        </div>
+
+        {/* Right panel */}
+        <div id="hud-right">
+          {/* Unit panel */}
+          <div id="unit-panel">
+            <div className="panel-title">UNITS</div>
+            <div id="unit-list">
+              {(['silo', 'fleet', 'radar', 'bomber'] as UnitType[]).map(type => {
+                const units = state.playerUnits.filter(u => u.type === type);
+                const cfg = UNIT_CONFIGS[type];
+                const totalMissiles = units.reduce((s, u) => s + u.missiles, 0);
+                const alive = units.filter(u => u.state !== 'destroyed').length;
+                const selected = units.some(u => u.id === state.selectedUnit);
+
+                return (
+                  <div
+                    key={type}
+                    className={`unit-item${units.length === 0 ? ' depleted' : ''}${selected ? ' selected' : ''}`}
+                    onClick={() => {
+                      const liveUnit = units.find(u => u.state !== 'destroyed');
+                      if (liveUnit) {
+                        gameRef.current?.selectUnit(liveUnit.id);
+                        setCurrentPlacement(null);
+                        showMsg(`Selected ${cfg.label}`);
+                      }
+                    }}
+                  >
+                    <span className="unit-icon">{cfg.icon}</span>
+                    <span className="unit-name">{cfg.label}</span>
+                    <span className="unit-count">{alive}/{units.length} • 🚀{totalMissiles}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Placement panel */}
+          {state.phase === 'placement' && (
+            <div id="placement-panel">
+              <div className="panel-title">PLACE UNIT</div>
+              <div id="placement-options">
+                {(['silo', 'fleet', 'radar', 'bomber'] as UnitType[]).map(type => {
+                  const cfg = UNIT_CONFIGS[type];
+                  const placed = state.playerUnits.filter(u => u.type === type).length;
+                  const max = PLACEMENT_LIMITS[type];
+                  const full = placed >= max;
+
+                  return (
+                    <div
+                      key={type}
+                      className={`place-opt${currentPlacement === type ? ' active' : ''}`}
+                      style={full ? { opacity: 0.4 } : undefined}
+                      onClick={() => {
+                        if (full) {
+                          showMsg(`MAX ${cfg.label} UNITS PLACED`);
+                          return;
+                        }
+                        handlePlacement(type);
+                      }}
+                    >
+                      {cfg.icon} {cfg.label}
+                      <span style={{ color: 'var(--green-dim)', marginLeft: 'auto' }}>{placed}/{max}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom HUD */}
+        <div id="hud-bottom">
+          <div id="missile-counts">
+            <span>MISSILES: <span>{missileCount}</span></span>
+            <span>NUKES IN AIR: <span>{nukesInAir}</span></span>
+          </div>
+          <div id="bottom-actions">
+            <button
+              className="action-btn"
+              disabled={state.defcon <= 1 || state.phase === 'ended'}
+              onClick={handleAdvanceDefcon}
+            >
+              ADVANCE DEFCON
+            </button>
+            <button
+              className="action-btn danger"
+              disabled={state.defcon > 1 || state.phase === 'ended'}
+              onClick={handleLaunchAll}
+            >
+              LAUNCH ALL
+            </button>
+            <button className="action-btn" onClick={handleEndGame}>END GAME</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Endgame overlay */}
+      {showEndgame && (
+        <EndgameOverlay
+          state={state}
+          onPlayAgain={handlePlayAgain}
+          onMainMenu={() => { setShowEndgame(false); onMainMenu(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---- Endgame Overlay ----
+
+function EndgameOverlay({
+  state,
+  onPlayAgain,
+  onMainMenu,
+}: {
+  state: GameState;
+  onPlayAgain: () => void;
+  onMainMenu: () => void;
+}) {
+  const won = state.playerScore > state.enemyScore;
+  const tied = state.playerScore === state.enemyScore;
+  const title = tied ? 'STALEMATE' : won ? 'PYRRHIC VICTORY' : 'DEFEAT';
+  const titleColor = tied ? 'var(--yellow)' : won ? 'var(--green)' : 'var(--red)';
+
+  const survivingPlayerCities = state.cities.filter(c => c.faction === 'player' && c.alive).length;
+  const survivingEnemyCities = state.cities.filter(c => c.faction === 'enemy' && c.alive).length;
+  const totalPlayerCities = state.cities.filter(c => c.faction === 'player').length;
+  const totalEnemyCities = state.cities.filter(c => c.faction === 'enemy').length;
+  const netScore = Math.round((state.playerScore - state.enemyScore) * 10);
+
+  return (
+    <div id="endgame-overlay">
+      <div id="endgame-panel">
+        <div id="endgame-title" style={{ color: titleColor }}>{title}</div>
+        <div id="endgame-stats">
+          <div className="stat-row"><span className="stat-label">ENEMY CASUALTIES</span><span className="stat-val red">{fmtPop(state.playerScore)}</span></div>
+          <div className="stat-row"><span className="stat-label">YOUR CASUALTIES</span><span className="stat-val red">{fmtPop(state.enemyScore)}</span></div>
+          <div className="stat-row"><span className="stat-label">NET SCORE</span><span className="stat-val" style={{ color: netScore >= 0 ? 'var(--green)' : 'var(--red)' }}>{netScore >= 0 ? '+' : ''}{netScore}</span></div>
+          <div className="stat-row"><span className="stat-label">YOUR CITIES SURVIVING</span><span className="stat-val">{survivingPlayerCities}/{totalPlayerCities}</span></div>
+          <div className="stat-row"><span className="stat-label">ENEMY CITIES SURVIVING</span><span className="stat-val">{survivingEnemyCities}/{totalEnemyCities}</span></div>
+          <div className="stat-row"><span className="stat-label">WAR DURATION</span><span className="stat-val">{Math.round(state.gameTime)}s</span></div>
+        </div>
+        <button className="menu-btn" onClick={onPlayAgain}>PLAY AGAIN</button>
+        <button className="menu-btn" onClick={onMainMenu}>MAIN MENU</button>
+      </div>
+    </div>
+  );
+}
