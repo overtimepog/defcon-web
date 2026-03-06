@@ -307,6 +307,15 @@ function GlobeRendererInner({
     onGlobeClick(coords.lat, coords.lng, 2);
   }, [onGlobeClick]);
 
+  // Forward label clicks (cities) as globe clicks so they don't swallow events
+  const handleLabelClick = useCallback((_label: any, _event: any, coords: { lat: number; lng: number }) => {
+    onGlobeClick(coords.lat, coords.lng, 0);
+  }, [onGlobeClick]);
+
+  const handleLabelRightClick = useCallback((_label: any, _event: any, coords: { lat: number; lng: number }) => {
+    onGlobeClick(coords.lat, coords.lng, 2);
+  }, [onGlobeClick]);
+
   // Create HTML element for each unit
   const createUnitElement = useCallback((d: any) => {
     const color = d.state === 'destroyed' ? '#333333' : factionColor(d.faction);
@@ -382,7 +391,7 @@ function GlobeRendererInner({
         htmlElement={createUnitElement}
         htmlTransitionDuration={0}
 
-        // Labels layer — cities
+        // Labels layer — cities (forward clicks to globe handler)
         labelsData={cities}
         labelLat="lat"
         labelLng="lng"
@@ -395,6 +404,8 @@ function GlobeRendererInner({
         }}
         labelResolution={2}
         labelAltitude={0.01}
+        onLabelClick={handleLabelClick}
+        onLabelRightClick={handleLabelRightClick}
 
         // Arcs layer — missiles in flight
         arcsData={arcData}

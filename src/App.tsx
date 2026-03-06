@@ -99,11 +99,12 @@ function HowToPlay({ onBack }: { onBack: () => void }) {
           <div className="htp-section">
             <h3>CONTROLS</h3>
             <ul>
-              <li><strong>Left Click:</strong> Select / Place unit</li>
-              <li><strong>Right Click:</strong> Launch missile / Set target</li>
+              <li><strong>Left Click:</strong> Select / Place unit / Launch missile</li>
+              <li><strong>Right Click Unit:</strong> Toggle silo mode (ICBM/ABM)</li>
+              <li><strong>Right Click Globe:</strong> Deselect / Cancel placement</li>
               <li><strong>Scroll:</strong> Zoom in/out</li>
               <li><strong>Drag:</strong> Pan the globe</li>
-              <li><strong>ESC:</strong> Deselect</li>
+              <li><strong>Spacebar / ESC:</strong> Deselect</li>
             </ul>
           </div>
         </div>
@@ -185,7 +186,8 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
   // Keyboard handler
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' || e.key === ' ') {
+        e.preventDefault();
         gameRef.current?.deselectAll();
         setCurrentPlacement(null);
       }
@@ -194,43 +196,58 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  // Globe click handler
+  // Globe click handler — matches real DEFCON controls:
+  // Left-click: place unit, select unit, launch missile (at DEFCON 1)
+  // Right-click on unit: toggle mode (handled in handleUnitClick)
+  // Right-click on globe: deselect
+  // Spacebar: deselect
   const handleGlobeClick = useCallback((lat: number, lng: number, button: number) => {
     const game = gameRef.current;
     if (!game) return;
     const s = game.state;
 
+    // Right-click on globe: deselect (like real DEFCON)
     if (button === 2) {
-      if (s.defcon === 1 && s.selectedUnit) {
-        if (game.launchMissileAt(lat, lng)) {
-          showMsg('NUCLEAR MISSILE LAUNCHED');
-        }
-      }
+      game.deselectAll();
+      setCurrentPlacement(null);
       return;
     }
 
-    // Left click
+    // Left click — priority order:
+    // 1. Placement mode: try to place unit
+    // 2. Unit selected at DEFCON 1: launch missile at target
+    // 3. Otherwise: deselect
+
     const placement = placementRef.current;
     if (placement && (s.phase === 'placement' || s.phase === 'defcon4')) {
       const result = game.placeUnit(placement, lat, lng);
       if (result === true) {
         showMsg(`${placement.toUpperCase()} placed at [${lat.toFixed(1)}, ${lng.toFixed(1)}]`);
+        // Check if we've hit the limit for this type
+        const placed = s.playerUnits.filter(u => u.type === placement).length + 1;
+        const max = PLACEMENT_LIMITS[placement];
+        if (placed >= max) {
+          setCurrentPlacement(null);
+          showMsg(`${placement.toUpperCase()} — all ${max} placed`);
+        }
       } else if (typeof result === 'string') {
         showMsg(result);
+        // Don't clear placement — let user try again
       } else {
         showMsg(`Cannot place more ${placement.toUpperCase()} units`);
+        setCurrentPlacement(null);
       }
     } else if (s.selectedUnit && s.defcon === 1) {
       if (game.launchMissileAt(lat, lng)) {
         showMsg('NUCLEAR MISSILE LAUNCHED');
       } else {
-        // Check if silo is in defense mode
         const selUnit = s.playerUnits.find(u => u.id === s.selectedUnit);
         if (selUnit?.type === 'silo' && selUnit.mode === 'defense') {
           showMsg('SILO IN ABM DEFENSE MODE — Right-click silo to switch to ICBM');
         }
       }
     } else {
+      // Click on empty globe: deselect
       game.deselectAll();
       setCurrentPlacement(null);
     }
