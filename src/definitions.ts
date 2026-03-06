@@ -141,18 +141,18 @@ export const UNIT_CONFIGS: Record<UnitType, { missiles: number; icon: string; la
   airbase:    { missiles: 0,  icon: '🛩️', label: 'AIRBASE',    color: '#cc88ff', maxFighters: 5, maxBombers: 5 },
   submarine:  { missiles: 5,  icon: '🔻', label: 'SUB',        color: '#00ccaa' },
   battleship: { missiles: 0,  icon: '⚓', label: 'BATTLESHIP', color: '#8888ff' },
-  carrier:    { missiles: 0,  icon: '🛡️', label: 'CARRIER',    color: '#44ccff', maxFighters: 5, maxBombers: 2 },
+  carrier:    { missiles: 0,  icon: '🛡️', label: 'CARRIER',    color: '#44ccff', maxFighters: 5, maxBombers: 5 },
 };
 
 export const PLACEMENT_LIMITS: Record<UnitType, number> = {
   silo:       6,
   fleet:      0, // legacy — use sub/battleship/carrier instead
-  radar:      4,
+  radar:      8,
   bomber:     0, // spawned from airbases
   fighter:    0, // spawned from airbases/carriers
-  airbase:    2,
+  airbase:    4,
   submarine:  6,
-  battleship: 2,
+  battleship: 4,
   carrier:    2,
 };
 

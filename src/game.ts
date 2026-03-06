@@ -156,16 +156,32 @@ export class Game {
       } else if (unit.missiles === 0 && unit.parentId) {
         // Already dropped, heading back to base — check if arrived
         this.returnToBase(unit);
-        // If close to base, refuel
-        const parent = [...this.state.playerUnits, ...this.state.enemyUnits].find(u => u.id === unit.parentId);
-        if (parent && parent.state !== 'destroyed') {
-          const baseDist = geoDistance(unit.lat, unit.lng, parent.lat, parent.lng);
+        // If close to any friendly airbase/carrier, reload nuke and refuel
+        const friendlyBases = [...this.state.playerUnits, ...this.state.enemyUnits].filter(u =>
+          u.faction === unit.faction &&
+          (u.type === 'airbase' || u.type === 'carrier') &&
+          u.state !== 'destroyed'
+        );
+        for (const base of friendlyBases) {
+          const baseDist = geoDistance(unit.lat, unit.lng, base.lat, base.lng);
           if (baseDist < 3) {
-            // Landed — remove bomber, decrement parent launch count
-            unit.state = 'destroyed';
-            if (parent.bombersLaunched != null && parent.bombersLaunched > 0) {
-              parent.bombersLaunched--;
+            // Landed — reload nuke, refuel, and re-target
+            unit.missiles = 1;
+            unit.fuel = unit.maxFuel ?? 30;
+            // Find a new enemy city target
+            const enemyCities = this.state.cities.filter(c => c.faction !== unit.faction && c.alive);
+            if (enemyCities.length > 0) {
+              const newTarget = enemyCities[Math.floor(Math.random() * enemyCities.length)];
+              unit.targetLat = newTarget.lat + randFloat(-2, 2);
+              unit.targetLng = newTarget.lng + randFloat(-2, 2);
+            } else {
+              // No more targets — land for good
+              unit.state = 'destroyed';
+              if (base.bombersLaunched != null && base.bombersLaunched > 0) {
+                base.bombersLaunched--;
+              }
             }
+            break;
           }
         }
       } else {
@@ -242,6 +258,15 @@ export class Game {
         geoDistance(fighter.lat, fighter.lng, b.lat, b.lng) < 8
       );
 
+      // Also target enemy naval units (surfaced subs, battleships, carriers) within 6 degrees
+      const enemyNaval = allUnits.filter(n =>
+        (n.type === 'battleship' || n.type === 'carrier' ||
+         (n.type === 'submarine' && !n.stealthed)) &&
+        n.faction !== fighter.faction &&
+        n.state !== 'destroyed' &&
+        geoDistance(fighter.lat, fighter.lng, n.lat, n.lng) < 6
+      );
+
       if (enemyBombers.length > 0) {
         const target = enemyBombers[0];
         // Set intercept course
@@ -261,6 +286,24 @@ export class Game {
           if (fighter.parentId) {
             this.returnToBase(fighter);
           }
+        }
+      } else if (enemyNaval.length > 0) {
+        // Strafe enemy naval units
+        const target = enemyNaval[0];
+        fighter.targetLat = target.lat;
+        fighter.targetLng = target.lng;
+
+        const strafeDist = geoDistance(fighter.lat, fighter.lng, target.lat, target.lng);
+        if (strafeDist < 2) {
+          target.hp -= 1;
+          if (target.hp <= 0) {
+            target.state = 'destroyed';
+            target.missiles = 0;
+            this.addEvent(fighter.faction, `ENEMY ${target.type.toUpperCase()} STRAFED`);
+          }
+          // Pull away after strafing
+          fighter.targetLat = fighter.lat + randFloat(-10, 10);
+          fighter.targetLng = fighter.lng + randFloat(-10, 10);
         }
       }
     }
@@ -850,6 +893,42 @@ export class Game {
             target.state = 'destroyed';
             target.missiles = 0;
             this.addEvent(unit.faction, `${target.type.toUpperCase()} SUNK`);
+          }
+        }
+      }
+
+      // Battleship: depth charges vs submarines within 5 degrees
+      if (unit.type === 'battleship') {
+        const subKey = `sub_${unit.id}`;
+        const lastSubFire = this.abmCooldowns.get(subKey) ?? 0;
+        if (this.state.gameTime - lastSubFire >= 6) {
+          const subs = allUnits.filter(e =>
+            e.faction !== unit.faction &&
+            e.state !== 'destroyed' &&
+            e.type === 'submarine' &&
+            geoDistance(unit.lat, unit.lng, e.lat, e.lng) < 5
+          );
+
+          if (subs.length > 0) {
+            const target = subs[0];
+            this.abmCooldowns.set(subKey, this.state.gameTime);
+            target.stealthed = false;
+            target.hp -= 1;
+            this.state.explosions.push({
+              id: uid(),
+              lat: target.lat,
+              lng: target.lng,
+              faction: unit.faction,
+              radius: 0.02,
+              maxRadius: 0.12,
+              alpha: 0.4,
+              age: 0,
+            });
+            if (target.hp <= 0) {
+              target.state = 'destroyed';
+              target.missiles = 0;
+              this.addEvent(unit.faction, 'SUBMARINE SUNK BY BATTLESHIP');
+            }
           }
         }
       }

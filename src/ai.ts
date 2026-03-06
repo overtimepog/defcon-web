@@ -65,8 +65,8 @@ export class AIController {
       });
     }
 
-    // Place 4 radars spread across enemy territory
-    for (let i = 0; i < 4; i++) {
+    // Place 8 radars spread across enemy territory
+    for (let i = 0; i < 8; i++) {
       const anchor = enemyCities[i % enemyCities.length];
       const pos = this.placeLandUnit(state, anchor, 12);
       state.enemyUnits.push({
@@ -84,8 +84,8 @@ export class AIController {
       });
     }
 
-    // Place 2 airbases near enemy cities
-    for (let i = 0; i < 2; i++) {
+    // Place 4 airbases near enemy cities
+    for (let i = 0; i < 4; i++) {
       const anchor = enemyCities[i % enemyCities.length];
       const pos = this.placeLandUnit(state, anchor, 6);
       state.enemyUnits.push({
@@ -126,8 +126,8 @@ export class AIController {
       });
     }
 
-    // Place 2 battleships in ocean zones
-    for (let i = 0; i < 2; i++) {
+    // Place 4 battleships in ocean zones
+    for (let i = 0; i < 4; i++) {
       const pos = this.randomPointInZones(ENEMY_NAVAL_ZONES);
       state.enemyUnits.push({
         id: uid(),

@@ -498,7 +498,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
                     {(type === 'airbase' || type === 'carrier') && units.length > 0 && state.defcon <= 3 && (
                       <div className="silo-mode-controls">
                         {units.filter(u => u.state !== 'destroyed').map((base, i) => {
-                          const maxB = type === 'airbase' ? 5 : 2;
+                          const maxB = type === 'airbase' ? 5 : 5;
                           const maxF = 5;
                           const prefix = type === 'airbase' ? 'A' : 'C';
                           return (
