@@ -185,30 +185,54 @@ export class AIController {
     if (state.defcon > 1 || state.phase !== 'combat') return;
 
     this.surfaceSubmarines(state, now);
+    this.launchSubmarineNukes(state, now);
 
     const cooldown = state.aiCooldown;
     if (now - this.lastLaunchTime < cooldown) return;
 
+    // Build target list: 70% cities, 30% military targets
     const playerCities = state.cities.filter(c => c.faction === 'player' && c.alive);
-    if (playerCities.length === 0) return;
+    const playerMilitary = state.playerUnits.filter(u =>
+      u.state !== 'destroyed' &&
+      (u.type === 'silo' || u.type === 'radar' || u.type === 'airbase')
+    );
 
-    // Pick an armed unit with missiles that can launch
+    const allTargets: { lat: number; lng: number }[] = [];
+    for (const c of playerCities) allTargets.push({ lat: c.lat, lng: c.lng });
+    for (const m of playerMilitary) allTargets.push({ lat: m.lat, lng: m.lng });
+    if (allTargets.length === 0) return;
+
+    // Pick armed units that can launch (silos in launch mode, surfaced subs)
     const units = state.enemyUnits.filter(u => {
       if (u.state === 'destroyed' || u.missiles <= 0) return false;
       if (u.type === 'radar' || u.type === 'airbase' || u.type === 'carrier' || u.type === 'battleship') return false;
       if (u.type === 'silo' && u.mode !== 'launch') return false;
-      if (u.type === 'submarine' && u.stealthed) return false; // must surface first
+      if (u.type === 'silo' && u.switchingUntil && u.switchingUntil > state.gameTime) return false;
+      if (u.type === 'submarine' && u.stealthed) return false;
       return true;
     });
     if (units.length === 0) return;
 
-    const unit = randItem(units);
-    // Spread targets across different cities
-    const target = playerCities[Math.floor(Math.random() * playerCities.length)];
+    // Launch from 1-3 units per tick for staggered volleys
+    const launchCount = Math.min(units.length, Math.floor(Math.random() * 3) + 1);
+    for (let i = 0; i < launchCount; i++) {
+      const unit = units[i];
+      // Prioritize cities for 70% of shots, military for 30%
+      let target: { lat: number; lng: number };
+      if (Math.random() < 0.3 && playerMilitary.length > 0) {
+        const mil = randItem(playerMilitary);
+        target = { lat: mil.lat + randFloat(-1, 1), lng: mil.lng + randFloat(-1, 1) };
+      } else if (playerCities.length > 0) {
+        const city = randItem(playerCities);
+        target = { lat: city.lat + randFloat(-2, 2), lng: city.lng + randFloat(-2, 2) };
+      } else {
+        target = randItem(allTargets);
+      }
+      this.launchMissile(state, unit, target.lat, target.lng);
+    }
 
-    this.launchMissile(state, unit, target.lat + randFloat(-2, 2), target.lng + randFloat(-2, 2));
     this.lastLaunchTime = now;
-    state.aiCooldown = randFloat(1500, 4000);
+    state.aiCooldown = randFloat(800, 2500); // faster launches
   }
 
   /** AI manages silo modes: keep 1-2 in defense, gradually switch others to launch at DEFCON 1 */
@@ -320,7 +344,7 @@ export class AIController {
 
   /** Surface submarines near player territory to launch surprise nukes */
   private surfaceSubmarines(state: GameState, now: number): void {
-    if (now - this.lastSubSurfaceTime < 12000) return;
+    if (now - this.lastSubSurfaceTime < 5000) return; // faster surfacing
     this.lastSubSurfaceTime = now;
 
     const stealthedSubs = state.enemyUnits.filter(
@@ -328,15 +352,46 @@ export class AIController {
     );
     if (stealthedSubs.length === 0) return;
 
-    // Surface one sub at a time
-    const sub = randItem(stealthedSubs);
-    sub.stealthed = false;
-    sub.state = 'armed';
+    // Surface 1-2 subs at a time
+    const count = Math.min(stealthedSubs.length, Math.random() < 0.5 ? 2 : 1);
+    for (let i = 0; i < count; i++) {
+      const sub = stealthedSubs[i];
+      sub.stealthed = false;
+      sub.sonarMode = 'launch';
+      sub.state = 'armed';
+    }
   }
 
-  /** Launch bombers from airbases and carriers */
+  /** Surfaced subs actively launch their MRBMs at nearby player cities */
+  private lastSubLaunchTime = 0;
+  private launchSubmarineNukes(state: GameState, now: number): void {
+    if (now - this.lastSubLaunchTime < 3000) return;
+    this.lastSubLaunchTime = now;
+
+    const playerCities = state.cities.filter(c => c.faction === 'player' && c.alive);
+    if (playerCities.length === 0) return;
+
+    const surfacedSubs = state.enemyUnits.filter(
+      u => u.type === 'submarine' && u.state !== 'destroyed' && !u.stealthed && u.missiles > 0
+    );
+
+    for (const sub of surfacedSubs) {
+      // Find nearest player city
+      let nearest = playerCities[0];
+      let nearestDist = Infinity;
+      for (const c of playerCities) {
+        const d = geoDistance(sub.lat, sub.lng, c.lat, c.lng);
+        if (d < nearestDist) { nearestDist = d; nearest = c; }
+      }
+      this.launchMissile(state, sub, nearest.lat + randFloat(-2, 2), nearest.lng + randFloat(-2, 2));
+      // Only launch from one sub per tick to stagger
+      break;
+    }
+  }
+
+  /** Launch bombers from airbases and carriers — aggressive, 5 per base */
   private launchBombersFromBases(state: GameState, now: number): void {
-    if (now - this.lastBomberLaunchTime < 10000) return;
+    if (now - this.lastBomberLaunchTime < 5000) return; // launch every 5s
     this.lastBomberLaunchTime = now;
 
     const playerCities = state.cities.filter(c => c.faction === 'player' && c.alive);
@@ -345,43 +400,42 @@ export class AIController {
     const bases = state.enemyUnits.filter(
       u => (u.type === 'airbase' || u.type === 'carrier') &&
         u.state !== 'destroyed' &&
-        (u.bombersLaunched ?? 0) < 3
+        (u.bombersLaunched ?? 0) < 5
     );
     if (bases.length === 0) return;
 
-    const base = randItem(bases);
-    base.bombersLaunched = (base.bombersLaunched ?? 0) + 1;
+    // Launch from up to 2 bases per tick
+    const launchBases = bases.slice(0, Math.min(bases.length, 2));
+    for (const base of launchBases) {
+      base.bombersLaunched = (base.bombersLaunched ?? 0) + 1;
 
-    const target = randItem(playerCities);
-    state.enemyUnits.push({
-      id: uid(),
-      type: 'bomber',
-      faction: 'enemy',
-      lat: base.lat,
-      lng: base.lng,
-      state: 'moving',
-      missiles: 1,
-      maxMissiles: 1,
-      selected: false,
-      speed: randFloat(0.3, 0.5),
-      targetLat: target.lat + randFloat(-3, 3),
-      targetLng: target.lng + randFloat(-3, 3),
-      fuel: 30,
-      maxFuel: 30,
-      parentId: base.id,
-      hp: 1,
-      maxHp: 1,
-    });
+      const target = randItem(playerCities);
+      state.enemyUnits.push({
+        id: uid(),
+        type: 'bomber',
+        faction: 'enemy',
+        lat: base.lat,
+        lng: base.lng,
+        state: 'moving',
+        missiles: 1,
+        maxMissiles: 1,
+        selected: false,
+        speed: randFloat(0.3, 0.5),
+        targetLat: target.lat + randFloat(-3, 3),
+        targetLng: target.lng + randFloat(-3, 3),
+        fuel: 60, // longer range for realistic flight
+        maxFuel: 60,
+        parentId: base.id,
+        hp: 1,
+        maxHp: 1,
+      });
+    }
   }
 
-  /** Launch fighters from airbases/carriers to intercept player bombers */
+  /** Launch fighters proactively — patrol territory + intercept enemy bombers */
   private launchFightersFromBases(state: GameState, now: number): void {
-    if (now - this.lastFighterLaunchTime < 15000) return;
+    if (now - this.lastFighterLaunchTime < 8000) return;
     this.lastFighterLaunchTime = now;
-
-    // Only launch if there are player bombers in the air
-    const playerBombers = state.playerUnits.filter(u => u.type === 'bomber' && u.state !== 'destroyed');
-    if (playerBombers.length === 0) return;
 
     const bases = state.enemyUnits.filter(
       u => (u.type === 'airbase' || u.type === 'carrier') &&
@@ -390,10 +444,31 @@ export class AIController {
     );
     if (bases.length === 0) return;
 
+    // Prioritize intercepting player bombers
+    const playerBombers = state.playerUnits.filter(u => u.type === 'bomber' && u.state !== 'destroyed');
+
     const base = randItem(bases);
     base.fightersLaunched = (base.fightersLaunched ?? 0) + 1;
 
-    const target = randItem(playerBombers);
+    let targetLat: number, targetLng: number;
+    if (playerBombers.length > 0) {
+      // Intercept nearest player bomber
+      const bomber = randItem(playerBombers);
+      targetLat = bomber.lat;
+      targetLng = bomber.lng;
+    } else {
+      // Patrol near friendly cities/territory
+      const friendlyCities = state.cities.filter(c => c.faction === 'enemy' && c.alive);
+      if (friendlyCities.length > 0) {
+        const city = randItem(friendlyCities);
+        targetLat = city.lat + randFloat(-15, 15);
+        targetLng = city.lng + randFloat(-15, 15);
+      } else {
+        targetLat = base.lat + randFloat(-20, 20);
+        targetLng = base.lng + randFloat(-20, 20);
+      }
+    }
+
     state.enemyUnits.push({
       id: uid(),
       type: 'fighter',
@@ -405,10 +480,10 @@ export class AIController {
       maxMissiles: 0,
       selected: false,
       speed: 0.8,
-      targetLat: target.lat,
-      targetLng: target.lng,
-      fuel: 20,
-      maxFuel: 20,
+      targetLat,
+      targetLng,
+      fuel: 25,
+      maxFuel: 25,
       parentId: base.id,
       hp: 1,
       maxHp: 1,
@@ -419,7 +494,8 @@ export class AIController {
     if (unit.missiles <= 0) return;
     unit.missiles--;
     unit.state = 'launching';
-    setTimeout(() => { if (unit.state !== 'destroyed') unit.state = 'armed'; }, 800);
+    // Set a game-time based revert instead of setTimeout (works with game speed)
+    unit.lastLaunchTime = state.gameTime;
 
     state.missiles.push({
       id: uid(),
@@ -433,5 +509,8 @@ export class AIController {
       explodeTimer: 0,
       isNuke: true,
     });
+
+    // Immediately set to armed (launch animation is visual only)
+    unit.state = 'armed';
   }
 }

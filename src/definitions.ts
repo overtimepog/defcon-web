@@ -67,6 +67,11 @@ export interface Missile {
   state: MissileState;
   explodeTimer: number;
   isNuke: boolean;
+  // ABM interception data (set when an ABM targets this missile)
+  interceptAt?: number; // progress value at which interception occurs
+  interceptLat?: number;
+  interceptLng?: number;
+  interceptFaction?: Faction;
 }
 
 export interface Explosion {

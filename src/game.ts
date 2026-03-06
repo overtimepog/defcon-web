@@ -13,6 +13,9 @@ const EXPLOSION_DURATION = 2.5;
 const NUKE_KILL_RADIUS_DEG = 6;
 const ABM_RANGE_DEG = 15; // ABM intercept radius in degrees
 const ABM_COOLDOWN = 3; // seconds between ABM shots
+const SILO_AA_RANGE_DEG = 12; // anti-air range for silos in defense mode
+const SILO_AA_COOLDOWN = 4; // seconds between anti-air shots
+const ABM_INTERCEPT_CHANCE = 0.7; // 70% chance to successfully intercept
 const SILO_LAUNCH_COOLDOWN = 8; // seconds between ICBM launches per silo
 const SILO_SWITCH_DELAY = 15; // seconds to switch between defense/launch modes (real DEFCON)
 const NAVAL_MOVE_SPEED = 0.15; // degrees per second for naval movement
@@ -323,99 +326,145 @@ export class Game {
         continue;
       }
       m.progress += MISSILE_SPEED * dt;
+
+      // Check if this missile should be intercepted at this progress point
+      if (m.interceptAt != null && m.progress >= m.interceptAt) {
+        m.state = 'intercepted';
+        // Explosion at intercept point
+        this.state.explosions.push({
+          id: uid(),
+          lat: m.interceptLat ?? m.toLat,
+          lng: m.interceptLng ?? m.toLng,
+          faction: (m.interceptFaction ?? m.faction) as 'player' | 'enemy',
+          radius: 0.02,
+          maxRadius: 0.2,
+          alpha: 0.7,
+          age: 0,
+        });
+        this.addEvent(
+          (m.interceptFaction ?? m.faction) as 'player' | 'enemy',
+          'INCOMING NUKE INTERCEPTED'
+        );
+        continue;
+      }
+
       if (m.progress >= 1) {
         m.progress = 1;
         m.state = 'exploded';
-        m.explodeTimer = 3; // keep trail visible for 3 seconds (game time)
-        this.handleImpact(m.toLat, m.toLng, m.faction);
+        m.explodeTimer = 3;
+        if (m.isNuke) {
+          this.handleImpact(m.toLat, m.toLng, m.faction);
+        }
       }
     }
     this.state.missiles = this.state.missiles.filter(m => !toRemove.includes(m.id));
   }
 
-  /** ABM defense: silos in defense mode auto-fire at incoming enemy missiles (from DEFCON 3+) */
+  /** ABM defense + anti-air: silos in defense mode auto-fire at incoming missiles, bombers, and fighters */
   private updateABMDefense(now: number): void {
     if (this.state.defcon > 3) return;
 
-    const allSilos = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allSilos = allUnits.filter(u => u.type === 'silo' && u.state !== 'destroyed');
+
     for (const silo of allSilos) {
-      if (silo.type !== 'silo' || silo.state === 'destroyed') continue;
       if (silo.mode !== 'defense') continue;
       if (silo.missiles <= 0) continue;
-      // Can't fire ABMs while switching modes
       if (this.isSiloSwitching(silo)) continue;
 
-      // Check cooldown
-      const lastFire = this.abmCooldowns.get(silo.id) ?? 0;
-      if (now - lastFire < ABM_COOLDOWN * 1000) continue;
+      // --- 1. Anti-missile defense (ABM) ---
+      const abmKey = silo.id;
+      const lastAbmFire = this.abmCooldowns.get(abmKey) ?? 0;
+      if (now - lastAbmFire >= ABM_COOLDOWN * 1000) {
+        const incomingMissiles = this.state.missiles.filter(m =>
+          m.state === 'flying' && m.faction !== silo.faction && m.isNuke
+        );
 
-      // Find nearest incoming enemy missile within range
-      const incomingMissiles = this.state.missiles.filter(m =>
-        m.state === 'flying' &&
-        m.faction !== silo.faction &&
-        m.isNuke
-      );
+        let closestMissile = null;
+        let closestDist = Infinity;
 
-      let closestMissile = null;
-      let closestDist = Infinity;
+        for (const m of incomingMissiles) {
+          const [curLat, curLng] = lerpLatLng(m.fromLat, m.fromLng, m.toLat, m.toLng, m.progress);
+          const dist = geoDistance(silo.lat, silo.lng, curLat, curLng);
+          const targetDist = geoDistance(silo.lat, silo.lng, m.toLat, m.toLng);
 
-      for (const m of incomingMissiles) {
-        // Calculate current missile position based on progress (great-circle)
-        const [curLat, curLng] = lerpLatLng(m.fromLat, m.fromLng, m.toLat, m.toLng, m.progress);
-        const dist = geoDistance(silo.lat, silo.lng, curLat, curLng);
+          if ((dist < ABM_RANGE_DEG || targetDist < ABM_RANGE_DEG) && dist < closestDist) {
+            closestDist = dist;
+            closestMissile = m;
+          }
+        }
 
-        // Also check if the missile's target is near the silo
-        const targetDist = geoDistance(silo.lat, silo.lng, m.toLat, m.toLng);
+        if (closestMissile) {
+          silo.missiles--;
+          this.abmCooldowns.set(abmKey, now);
+          debug.log('abm', `ABM fired by ${silo.faction} silo at incoming nuke (dist: ${closestDist.toFixed(1)}°)`);
 
-        if ((dist < ABM_RANGE_DEG || targetDist < ABM_RANGE_DEG) && dist < closestDist) {
-          closestDist = dist;
-          closestMissile = m;
+          const interceptLat = closestMissile.fromLat + (closestMissile.toLat - closestMissile.fromLat) * Math.min(closestMissile.progress + 0.2, 0.95);
+          const interceptLng = closestMissile.fromLng + (closestMissile.toLng - closestMissile.fromLng) * Math.min(closestMissile.progress + 0.2, 0.95);
+
+          // Launch ABM interceptor arc
+          this.state.missiles.push({
+            id: uid(),
+            faction: silo.faction,
+            fromLat: silo.lat,
+            fromLng: silo.lng,
+            toLat: interceptLat,
+            toLng: interceptLng,
+            progress: 0,
+            state: 'flying',
+            explodeTimer: 0,
+            isNuke: false,
+          });
+
+          // Probabilistic intercept — mark for interception based on progress
+          // Store intercept data on the missile for processing in updateMissiles
+          if (Math.random() < ABM_INTERCEPT_CHANCE) {
+            closestMissile.interceptAt = Math.min(closestMissile.progress + 0.15, 0.95);
+            closestMissile.interceptLat = interceptLat;
+            closestMissile.interceptLng = interceptLng;
+            closestMissile.interceptFaction = silo.faction;
+          }
+          continue; // prioritize ABM over AA
         }
       }
 
-      if (closestMissile) {
-        // Fire ABM — intercept the missile
-        silo.missiles--;
-        this.abmCooldowns.set(silo.id, now);
-        debug.log('abm', `ABM fired by ${silo.faction} silo at incoming ${closestMissile.faction} nuke (dist: ${closestDist.toFixed(1)}°)`);
+      // --- 2. Anti-air defense (shoot bombers and fighters) ---
+      const aaKey = `silo_aa_${silo.id}`;
+      const lastAaFire = this.abmCooldowns.get(aaKey) ?? 0;
+      if (this.state.gameTime - lastAaFire < SILO_AA_COOLDOWN) continue;
 
-        // Calculate intercept point (where missile currently is)
-        const interceptLat = closestMissile.fromLat + (closestMissile.toLat - closestMissile.fromLat) * Math.min(closestMissile.progress + 0.2, 0.95);
-        const interceptLng = closestMissile.fromLng + (closestMissile.toLng - closestMissile.fromLng) * Math.min(closestMissile.progress + 0.2, 0.95);
+      const enemyAir = allUnits.filter(u =>
+        (u.type === 'bomber' || u.type === 'fighter') &&
+        u.faction !== silo.faction &&
+        u.state !== 'destroyed' &&
+        geoDistance(silo.lat, silo.lng, u.lat, u.lng) < SILO_AA_RANGE_DEG
+      );
 
-        // Launch the ABM (non-nuke interceptor)
+      if (enemyAir.length > 0) {
+        // Prioritize bombers over fighters
+        const target = enemyAir.find(u => u.type === 'bomber') ?? enemyAir[0];
+        this.abmCooldowns.set(aaKey, this.state.gameTime);
+
+        // Visual: short non-nuke arc toward air target
         this.state.missiles.push({
           id: uid(),
           faction: silo.faction,
           fromLat: silo.lat,
           fromLng: silo.lng,
-          toLat: interceptLat,
-          toLng: interceptLng,
-          progress: 0,
+          toLat: target.lat,
+          toLng: target.lng,
+          progress: 0.4,
           state: 'flying',
           explodeTimer: 0,
-          isNuke: false, // ABM is not a nuke
+          isNuke: false,
         });
 
-        // Mark the incoming missile as intercepted after a delay (simulates intercept)
-        const targetId = closestMissile.id;
-        setTimeout(() => {
-          const missile = this.state.missiles.find(m => m.id === targetId);
-          if (missile && missile.state === 'flying') {
-            missile.state = 'intercepted';
-            // Small explosion at intercept point
-            this.state.explosions.push({
-              id: uid(),
-              lat: interceptLat,
-              lng: interceptLng,
-              faction: silo.faction,
-              radius: 0.02,
-              maxRadius: 0.2,
-              alpha: 0.7,
-              age: 0,
-            });
-          }
-        }, 1500);
+        target.hp -= 1;
+        if (target.hp <= 0) {
+          target.state = 'destroyed';
+          target.missiles = 0;
+          this.addEvent(silo.faction, `ENEMY ${target.type.toUpperCase()} SHOT DOWN BY AIR DEFENSE`);
+        }
       }
     }
   }
@@ -562,7 +611,8 @@ export class Game {
     if (this.state.defcon > 3) return false;
 
     const launched = unit.bombersLaunched ?? 0;
-    if (launched >= 3) return false;
+    const maxBombers = unit.type === 'airbase' ? 5 : 5;
+    if (launched >= maxBombers) return false;
 
     unit.bombersLaunched = launched + 1;
 
