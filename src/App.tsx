@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Game } from './game';
 import { GlobeRenderer } from './GlobeRenderer';
-import type { GameState, UnitType } from './definitions';
+import type { GameState, UnitType, ScoringMode } from './definitions';
 import { UNIT_CONFIGS, PLACEMENT_LIMITS } from './definitions';
 import { fmtPop } from './utils';
 import { debug } from './debug';
@@ -34,19 +34,31 @@ function phaseRestrictions(phase: string): string {
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('menu');
+  const [scoringMode, setScoringMode] = useState<ScoringMode>('default');
 
   return (
     <div id="app">
-      {screen === 'menu' && <MainMenu onNewGame={() => setScreen('game')} onHowToPlay={() => setScreen('how-to-play')} />}
+      {screen === 'menu' && <MainMenu onNewGame={() => setScreen('game')} onHowToPlay={() => setScreen('how-to-play')} scoringMode={scoringMode} onScoringMode={setScoringMode} />}
       {screen === 'how-to-play' && <HowToPlay onBack={() => setScreen('menu')} />}
-      {screen === 'game' && <GameScreen onMainMenu={() => setScreen('menu')} />}
+      {screen === 'game' && <GameScreen onMainMenu={() => setScreen('menu')} scoringMode={scoringMode} />}
     </div>
   );
 }
 
 // ---- Main Menu ----
 
-function MainMenu({ onNewGame, onHowToPlay }: { onNewGame: () => void; onHowToPlay: () => void }) {
+const SCORING_DESCRIPTIONS: Record<ScoringMode, string> = {
+  default: '+2 per enemy megadeath, -1 per own megadeath',
+  genocide: '+1 per enemy megadeath only',
+  survivor: 'Start at 100. Lose points for own casualties',
+};
+
+function MainMenu({ onNewGame, onHowToPlay, scoringMode, onScoringMode }: {
+  onNewGame: () => void;
+  onHowToPlay: () => void;
+  scoringMode: ScoringMode;
+  onScoringMode: (mode: ScoringMode) => void;
+}) {
   return (
     <div className="screen active">
       <div className="menu-bg" />
@@ -55,6 +67,21 @@ function MainMenu({ onNewGame, onHowToPlay }: { onNewGame: () => void; onHowToPl
           <div className="title-defcon">DEFCON</div>
           <div className="title-sub">GLOBAL THERMONUCLEAR WAR</div>
           <div className="title-tagline">Everybody Dies.</div>
+        </div>
+        <div className="scoring-mode-selector">
+          <div className="panel-title">SCORING MODE</div>
+          <div className="scoring-options">
+            {(['default', 'genocide', 'survivor'] as ScoringMode[]).map(mode => (
+              <div
+                key={mode}
+                className={`scoring-opt${scoringMode === mode ? ' active' : ''}`}
+                onClick={() => onScoringMode(mode)}
+              >
+                <div className="scoring-opt-name">{mode.toUpperCase()}</div>
+                <div className="scoring-opt-desc">{SCORING_DESCRIPTIONS[mode]}</div>
+              </div>
+            ))}
+          </div>
         </div>
         <div className="menu-buttons">
           <button className="menu-btn" onClick={onNewGame}>NEW GAME</button>
@@ -122,7 +149,7 @@ interface MessageState {
   visible: boolean;
 }
 
-function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
+function GameScreen({ onMainMenu, scoringMode }: { onMainMenu: () => void; scoringMode: ScoringMode }) {
   const gameRef = useRef<Game | null>(null);
   const animRef = useRef<number>(0);
   const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -147,7 +174,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
 
   // Initialize game + loop
   useEffect(() => {
-    const game = new Game();
+    const game = new Game(scoringMode);
     gameRef.current = game;
     (window as any).__game = game;
     endgameShownRef.current = false;
@@ -188,7 +215,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
     return () => {
       cancelAnimationFrame(animRef.current);
     };
-  }, [showMsg]);
+  }, [showMsg, scoringMode]);
 
   // Keyboard handler
   useEffect(() => {
@@ -364,12 +391,12 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
   const handlePlayAgain = useCallback(() => {
     setShowEndgame(false);
     endgameShownRef.current = false;
-    const game = new Game();
+    const game = new Game(scoringMode);
     gameRef.current = game;
     (window as any).__game = game;
     setCurrentPlacement(null);
     showMsg('DEFCON 5 — Select a unit type from PLACE UNIT panel, then click the globe.', 6000);
-  }, [showMsg]);
+  }, [showMsg, scoringMode]);
 
   if (!state) return null;
 
@@ -657,6 +684,7 @@ function EndgameOverlay({
         <div id="endgame-stats">
           <div className="stat-row"><span className="stat-label">ENEMY MEGADEATHS</span><span className="stat-val red">{fmtPop(enemyMegadeaths)}</span></div>
           <div className="stat-row"><span className="stat-label">YOUR MEGADEATHS</span><span className="stat-val red">{fmtPop(playerMegadeaths)}</span></div>
+          <div className="stat-row"><span className="stat-label">SCORING MODE</span><span className="stat-val" style={{ color: 'var(--yellow)' }}>{state.scoringMode.toUpperCase()}</span></div>
           <div className="stat-row"><span className="stat-label">FINAL SCORE</span><span className="stat-val" style={{ color: netScore >= 0 ? 'var(--green)' : 'var(--red)' }}>{netScore >= 0 ? '+' : ''}{netScore}</span></div>
           <div className="stat-row"><span className="stat-label">YOUR CITIES</span><span className="stat-val">{survivingPlayerCities}/{playerCities.length}</span></div>
           <div className="stat-row"><span className="stat-label">ENEMY CITIES</span><span className="stat-val">{survivingEnemyCities}/{enemyCities.length}</span></div>

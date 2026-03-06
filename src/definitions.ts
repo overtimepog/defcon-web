@@ -86,6 +86,7 @@ export interface Explosion {
 }
 
 export type GamePhase = 'placement' | 'defcon4' | 'defcon3' | 'defcon2' | 'combat' | 'ended';
+export type ScoringMode = 'default' | 'genocide' | 'survivor';
 
 export interface GameEvent {
   id: string;
@@ -115,6 +116,7 @@ export interface GameState {
   totalNukesAtStart: number;
   victoryCountdown: number;
   events: GameEvent[];
+  scoringMode: ScoringMode;
 }
 
 // City data

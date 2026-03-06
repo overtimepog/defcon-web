@@ -1,5 +1,5 @@
 
-import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Faction } from './definitions';
+import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Faction, ScoringMode } from './definitions';
 import { CITIES, UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, ENEMY_LAND_ZONES, ENEMY_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones } from './definitions';
 
 const ALL_LAND_ZONES = [...PLAYER_LAND_ZONES, ...ENEMY_LAND_ZONES];
@@ -27,12 +27,12 @@ export class Game {
   private lastTime = 0;
   private abmCooldowns: Map<string, number> = new Map(); // unitId -> last fire time
 
-  constructor() {
+  constructor(scoringMode: ScoringMode = 'default') {
     this.ai = new AIController();
-    this.state = this.createInitialState();
+    this.state = this.createInitialState(scoringMode);
   }
 
-  private createInitialState(): GameState {
+  private createInitialState(scoringMode: ScoringMode = 'default'): GameState {
     const cities: City[] = CITIES.map(c => ({ ...c, alive: true }));
     const totalEnemyPop = cities.filter(c => c.faction === 'enemy').reduce((s, c) => s + c.population, 0);
     const totalPlayerPop = cities.filter(c => c.faction === 'player').reduce((s, c) => s + c.population, 0);
@@ -45,8 +45,8 @@ export class Game {
       missiles: [],
       explosions: [],
       cities,
-      playerScore: 0,
-      enemyScore: 0,
+      playerScore: scoringMode === 'survivor' ? 100 : 0,
+      enemyScore: scoringMode === 'survivor' ? 100 : 0,
       selectedUnit: null,
       selectedPlacement: null,
       defconTimer: 360,
@@ -58,6 +58,7 @@ export class Game {
       totalNukesAtStart: 0,
       victoryCountdown: -1,
       events: [],
+      scoringMode,
     };
 
     // AI places enemy units
@@ -500,16 +501,26 @@ export class Game {
           city.population = 0;
         }
 
-        // Scoring: +2 per enemy megadeath, -1 per own megadeath
-        if (city.faction !== faction) {
-          if (faction === 'player') {
-            this.state.playerScore += killed * 2;
+        // Scoring based on mode
+        const mode = this.state.scoringMode;
+        if (mode === 'default') {
+          // Default: +2 per enemy megadeath, -1 per own megadeath
+          if (city.faction !== faction) {
+            if (faction === 'player') this.state.playerScore += killed * 2;
+            else this.state.enemyScore += killed * 2;
           } else {
-            this.state.enemyScore += killed * 2;
+            if (faction === 'player') this.state.playerScore -= killed;
+            else this.state.enemyScore -= killed;
           }
-        } else {
-          // Friendly fire penalty
-          if (faction === 'player') {
+        } else if (mode === 'genocide') {
+          // Genocide: +1 per enemy megadeath only
+          if (city.faction !== faction) {
+            if (faction === 'player') this.state.playerScore += killed;
+            else this.state.enemyScore += killed;
+          }
+        } else if (mode === 'survivor') {
+          // Survivor: lose points for own population killed
+          if (city.faction === 'player') {
             this.state.playerScore -= killed;
           } else {
             this.state.enemyScore -= killed;
