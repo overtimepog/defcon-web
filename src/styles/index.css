@@ -767,6 +767,20 @@ body {
   border-color: var(--player);
 }
 
+.silo-mode-btn.mode-switching {
+  color: var(--yellow);
+  border-color: rgba(255,204,0,0.3);
+  animation: switching-pulse 1s ease-in-out infinite;
+}
+.silo-mode-btn.mode-switching:hover {
+  background: rgba(255,204,0,0.1);
+  border-color: var(--yellow);
+}
+@keyframes switching-pulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
 /* Silo mode icon on globe */
 .unit-mode-launch .unit-label-tag {
   color: var(--red) !important;

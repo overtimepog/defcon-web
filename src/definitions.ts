@@ -31,6 +31,8 @@ export interface GameUnit {
   selected: boolean;
   // silo mode: 'launch' = ICBM offense, 'defense' = ABM anti-missile
   mode?: 'launch' | 'defense';
+  // silo mode switching: timestamp when switch completes (game time)
+  switchingUntil?: number;
   // movement / air unit
   targetLat?: number;
   targetLng?: number;

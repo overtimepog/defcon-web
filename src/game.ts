@@ -14,6 +14,7 @@ const NUKE_KILL_RADIUS_DEG = 6;
 const ABM_RANGE_DEG = 15; // ABM intercept radius in degrees
 const ABM_COOLDOWN = 3; // seconds between ABM shots
 const SILO_LAUNCH_COOLDOWN = 8; // seconds between ICBM launches per silo
+const SILO_SWITCH_DELAY = 15; // seconds to switch between defense/launch modes (real DEFCON)
 const NAVAL_MOVE_SPEED = 0.15; // degrees per second for naval movement
 
 export class Game {
@@ -341,6 +342,8 @@ export class Game {
       if (silo.type !== 'silo' || silo.state === 'destroyed') continue;
       if (silo.mode !== 'defense') continue;
       if (silo.missiles <= 0) continue;
+      // Can't fire ABMs while switching modes
+      if (this.isSiloSwitching(silo)) continue;
 
       // Check cooldown
       const lastFire = this.abmCooldowns.get(silo.id) ?? 0;
@@ -628,11 +631,19 @@ export class Game {
     return true;
   }
 
-  /** Toggle silo between launch and defense mode */
+  /** Toggle silo between launch and defense mode — takes SILO_SWITCH_DELAY seconds */
   public toggleSiloMode(unitId: string): void {
     const unit = this.state.playerUnits.find(u => u.id === unitId);
     if (!unit || unit.type !== 'silo' || unit.state === 'destroyed') return;
+    // If already switching, ignore
+    if (unit.switchingUntil && unit.switchingUntil > this.state.gameTime) return;
     unit.mode = unit.mode === 'launch' ? 'defense' : 'launch';
+    unit.switchingUntil = this.state.gameTime + SILO_SWITCH_DELAY;
+  }
+
+  /** Check if a silo is currently switching modes */
+  public isSiloSwitching(unit: GameUnit): boolean {
+    return unit.type === 'silo' && !!unit.switchingUntil && unit.switchingUntil > this.state.gameTime;
   }
 
   /** Player places a unit at lat/lng — allowed during placement and defcon4 phases */
@@ -721,6 +732,9 @@ export class Game {
 
     // Silos must be in launch mode to fire ICBMs
     if (unit.type === 'silo' && unit.mode !== 'launch') return false;
+
+    // Silo switching — can't fire during mode switch
+    if (unit.type === 'silo' && this.isSiloSwitching(unit)) return false;
 
     // Silo launch cooldown
     if (unit.type === 'silo') {

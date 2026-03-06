@@ -480,18 +480,26 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
                     {/* Silo mode toggle — available from DEFCON 3+ */}
                     {type === 'silo' && units.length > 0 && state.defcon <= 3 && (
                       <div className="silo-mode-controls">
-                        {units.filter(u => u.state !== 'destroyed').map((silo, i) => (
+                        {units.filter(u => u.state !== 'destroyed').map((silo, i) => {
+                          const switching = silo.switchingUntil && silo.switchingUntil > state.gameTime;
+                          const switchRemaining = switching ? Math.ceil((silo.switchingUntil! - state.gameTime)) : 0;
+                          return (
                           <div
                             key={silo.id}
-                            className={`silo-mode-btn ${silo.mode === 'launch' ? 'mode-launch' : 'mode-defense'}${silo.id === state.selectedUnit ? ' active' : ''}`}
+                            className={`silo-mode-btn ${switching ? 'mode-switching' : silo.mode === 'launch' ? 'mode-launch' : 'mode-defense'}${silo.id === state.selectedUnit ? ' active' : ''}`}
                             onClick={() => {
+                              if (switching) {
+                                showMsg(`SILO ${i+1}: SWITCHING — ${switchRemaining}s remaining`);
+                                return;
+                              }
                               gameRef.current?.toggleSiloMode(silo.id);
-                              showMsg(`SILO ${i+1}: ${silo.mode === 'launch' ? 'ABM DEFENSE' : 'ICBM LAUNCH'}`);
+                              showMsg(`SILO ${i+1}: SWITCHING TO ${silo.mode === 'launch' ? 'ABM DEFENSE' : 'ICBM LAUNCH'} (15s)`);
                             }}
                           >
-                            S{i+1}: {silo.mode === 'launch' ? 'ICBM' : 'ABM'} ({silo.missiles})
+                            S{i+1}: {switching ? `SWITCHING ${switchRemaining}s` : silo.mode === 'launch' ? 'ICBM' : 'ABM'} ({silo.missiles})
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                     {/* Airbase/Carrier launch controls */}

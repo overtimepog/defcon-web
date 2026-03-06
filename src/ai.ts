@@ -231,19 +231,27 @@ export class AIController {
       return;
     }
 
+    // Filter out silos currently switching modes
+    const readySilos = silos.filter(s => !s.switchingUntil || s.switchingUntil <= state.gameTime);
+    const readyDefense = readySilos.filter(s => s.mode === 'defense');
+    const readyLaunch = readySilos.filter(s => s.mode === 'launch');
+
     // DEFCON 1: manage offense vs defense balance
-    if (incomingThreats > 2 && launchSilos.length > 0) {
+    if (incomingThreats > 2 && readyLaunch.length > 0) {
       // Under heavy fire — switch more to defense
-      const silo = randItem(launchSilos);
+      const silo = randItem(readyLaunch);
       silo.mode = 'defense';
-    } else if (defenseSilos.length > 2 && incomingThreats < 2) {
+      silo.switchingUntil = state.gameTime + 15;
+    } else if (readyDefense.length > 2 && incomingThreats < 2) {
       // Low threat — switch one to launch, keeping at least 2 in defense
-      const silo = randItem(defenseSilos);
+      const silo = randItem(readyDefense);
       silo.mode = 'launch';
-    } else if (defenseSilos.length === silos.length && silos.length > 2) {
+      silo.switchingUntil = state.gameTime + 15;
+    } else if (readyDefense.length === readySilos.length && readySilos.length > 2) {
       // Initial state — switch most to launch, keep 2 defending
-      for (let i = 2; i < silos.length; i++) {
-        silos[i].mode = 'launch';
+      for (let i = 2; i < readySilos.length; i++) {
+        readySilos[i].mode = 'launch';
+        readySilos[i].switchingUntil = state.gameTime + 15;
       }
     }
   }
