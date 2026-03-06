@@ -3,9 +3,9 @@ import type { GameState, GameUnit, Faction } from './definitions';
 import { ENEMY_NAVAL_ZONES, ENEMY_LAND_ZONES, PLAYER_NAVAL_ZONES, PLAYER_LAND_ZONES, isInZones } from './definitions';
 import { uid, randItem, randFloat, geoDistance } from './utils';
 
-/** All ocean zones (both factions) for naval path validation */
-const ALL_NAVAL_ZONES = [...ENEMY_NAVAL_ZONES, ...PLAYER_NAVAL_ZONES];
-const ALL_LAND_ZONES = [...ENEMY_LAND_ZONES, ...PLAYER_LAND_ZONES];
+/** All ocean/land zones (both factions) — computed dynamically to reflect territory selection */
+function getAllNavalZones() { return [...ENEMY_NAVAL_ZONES, ...PLAYER_NAVAL_ZONES]; }
+function getAllLandZones() { return [...ENEMY_LAND_ZONES, ...PLAYER_LAND_ZONES]; }
 
 /**
  * AI that manages enemy units — places expanded unit types, toggles silo modes,
@@ -286,7 +286,7 @@ export class AIController {
       const lat = baseLat + randFloat(spreadLat[0], spreadLat[1]);
       const lng = baseLng + randFloat(spreadLng[0], spreadLng[1]);
       // Must be in a naval zone AND not on any land zone
-      if (isInZones(lat, lng, ALL_NAVAL_ZONES) && !isInZones(lat, lng, ALL_LAND_ZONES)) {
+      if (isInZones(lat, lng, getAllNavalZones()) && !isInZones(lat, lng, getAllLandZones())) {
         return { lat, lng };
       }
     }

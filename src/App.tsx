@@ -562,11 +562,11 @@ function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }
           <div id="score-panel">
             <div className="score-row">
               <span className="score-label">ENEMY MEGADEATHS</span>
-              <span className="score-val player-score">{fmtPop(state.playerScore / 2)}</span>
+              <span className="score-val player-score">{fmtPop(state.playerScore)}</span>
             </div>
             <div className="score-row">
               <span className="score-label">YOUR MEGADEATHS</span>
-              <span className="score-val enemy-score">{fmtPop(state.enemyScore / 2)}</span>
+              <span className="score-val enemy-score">{fmtPop(state.enemyScore)}</span>
             </div>
             <div className="score-row">
               <span className="score-label">SCORE</span>
