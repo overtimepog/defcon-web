@@ -1,7 +1,7 @@
 
-import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase } from './definitions';
+import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Faction } from './definitions';
 import { CITIES, UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones } from './definitions';
-import { uid, randFloat, geoDistance, fmtPop } from './utils';
+import { uid, randFloat, geoDistance, fmtPop, lerpLatLng } from './utils';
 import { AIController } from './ai';
 
 const MISSILE_SPEED = 0.18; // progress per second
@@ -10,11 +10,13 @@ const EXPLOSION_DURATION = 2.5;
 const NUKE_KILL_RADIUS_DEG = 6;
 const ABM_RANGE_DEG = 15; // ABM intercept radius in degrees
 const ABM_COOLDOWN = 3; // seconds between ABM shots
+const SILO_LAUNCH_COOLDOWN = 8; // seconds between ICBM launches per silo
+const NAVAL_MOVE_SPEED = 0.15; // degrees per second for naval movement
 
 export class Game {
   public state: GameState;
   private ai: AIController;
-  private defconTimers: number[] = [0, 25, 20, 18, 0]; // seconds per phase (defcon 5→4→3→2→1)
+  private defconTimers: number[] = [0, 120, 180, 240, 360]; // seconds per phase: 5=6min, 4=4min, 3=3min, 2=2min, 1=0(war)
   private lastTime = 0;
   private abmCooldowns: Map<string, number> = new Map(); // unitId -> last fire time
 
@@ -40,21 +42,31 @@ export class Game {
       enemyScore: 0,
       selectedUnit: null,
       selectedPlacement: null,
-      defconTimer: 60,
+      defconTimer: 360,
       gameTime: 0,
       aiCooldown: 3000,
       totalEnemyPop,
       totalPlayerPop,
+      gameSpeed: 1,
+      totalNukesAtStart: 0,
+      victoryCountdown: -1,
+      events: [],
     };
 
     // AI places enemy units
     this.ai.placeEnemyUnits(state);
 
+    // Calculate total nukes at start (player + enemy)
+    state.totalNukesAtStart = [
+      ...state.playerUnits,
+      ...state.enemyUnits,
+    ].reduce((s, u) => s + (u.missiles ?? 0), 0);
+
     return state;
   }
 
   public update(timestamp: number): void {
-    const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1);
+    const dt = Math.min((timestamp - this.lastTime) / 1000, 0.1) * this.state.gameSpeed;
     this.lastTime = timestamp;
     if (this.state.phase === 'ended') return;
 
@@ -66,6 +78,9 @@ export class Game {
       this.advanceDefcon();
     }
 
+    // Move naval units
+    this.updateNavalMovement(dt);
+
     // Move bombers
     this.updateBombers(dt);
 
@@ -75,8 +90,14 @@ export class Game {
     // ABM defense — silos in defense mode auto-intercept
     this.updateABMDefense(timestamp);
 
+    // Naval combat (battleships, carriers vs subs)
+    this.updateNavalCombat();
+
     // Update explosions
     this.updateExplosions(dt);
+
+    // Update victory countdown
+    this.updateVictoryCountdown(dt);
 
     // AI
     this.ai.tick(this.state, timestamp);
@@ -90,10 +111,11 @@ export class Game {
     for (const unit of allUnits) {
       if (unit.state === 'destroyed') continue;
 
-      // Update air units (bombers and fighters)
+      // Update air units (bombers)
       if (unit.type === 'bomber') {
         this.updateAirUnit(unit, dt);
       }
+      // Fighters are handled separately in updateFighterInterceptions
     }
 
     // Fighter interception logic
@@ -164,13 +186,81 @@ export class Game {
     }
   }
 
-  private updateFighterInterceptions(_dt: number): void {
-    // Fighters auto-intercept enemy bombers within 8 degrees
+  private updateFighterInterceptions(dt: number): void {
     const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
-    const fighters = allUnits.filter(u => u.type === 'bomber' && u.state === 'moving' && u.missiles === 0 && u.fuel != null);
+    const fighters = allUnits.filter(u => u.type === 'fighter' && u.state !== 'destroyed');
 
-    // For now, bombers with no missiles act as makeshift interceptors near their base
-    // Full fighter type will be added in future iteration
+    for (const fighter of fighters) {
+      if (fighter.targetLat == null) continue;
+
+      // Consume fuel
+      if (fighter.fuel != null) {
+        fighter.fuel -= dt;
+        if (fighter.fuel <= 0) {
+          fighter.state = 'destroyed';
+          return;
+        }
+        // Return to base when fuel low
+        if (fighter.fuel < (fighter.maxFuel ?? 20) * 0.3) {
+          this.returnToBase(fighter);
+        }
+      }
+
+      // Move toward target
+      const dist = geoDistance(fighter.lat, fighter.lng, fighter.targetLat, fighter.targetLng!);
+      const speed = (fighter.speed ?? 0.8) * dt * 10;
+
+      if (dist < 2) {
+        // Check if near base — land
+        if (fighter.parentId) {
+          const parent = allUnits.find(u => u.id === fighter.parentId);
+          if (parent && parent.state !== 'destroyed') {
+            const baseDist = geoDistance(fighter.lat, fighter.lng, parent.lat, parent.lng);
+            if (baseDist < 3) {
+              fighter.state = 'destroyed';
+              if (parent.fightersLaunched != null && parent.fightersLaunched > 0) {
+                parent.fightersLaunched--;
+              }
+              continue;
+            }
+          }
+        }
+      } else {
+        const fraction = Math.min(speed / dist, 1);
+        fighter.lat += (fighter.targetLat! - fighter.lat) * fraction;
+        fighter.lng += (fighter.targetLng! - fighter.lng) * fraction;
+      }
+
+      // Auto-intercept: find nearest enemy bomber within 8 degrees
+      const enemyBombers = allUnits.filter(b =>
+        b.type === 'bomber' &&
+        b.faction !== fighter.faction &&
+        b.state !== 'destroyed' &&
+        geoDistance(fighter.lat, fighter.lng, b.lat, b.lng) < 8
+      );
+
+      if (enemyBombers.length > 0) {
+        const target = enemyBombers[0];
+        // Set intercept course
+        fighter.targetLat = target.lat;
+        fighter.targetLng = target.lng;
+
+        // If close enough, destroy bomber
+        const interceptDist = geoDistance(fighter.lat, fighter.lng, target.lat, target.lng);
+        if (interceptDist < 1.5) {
+          target.hp -= 1;
+          if (target.hp <= 0) {
+            target.state = 'destroyed';
+            target.missiles = 0;
+            this.addEvent(fighter.faction, 'ENEMY BOMBER INTERCEPTED');
+          }
+          // Fighter continues patrol after kill
+          if (fighter.parentId) {
+            this.returnToBase(fighter);
+          }
+        }
+      }
+    }
   }
 
   private updateMissiles(dt: number): void {
@@ -196,9 +286,9 @@ export class Game {
     this.state.missiles = this.state.missiles.filter(m => !toRemove.includes(m.id));
   }
 
-  /** ABM defense: silos in defense mode auto-fire at incoming enemy missiles */
+  /** ABM defense: silos in defense mode auto-fire at incoming enemy missiles (from DEFCON 3+) */
   private updateABMDefense(now: number): void {
-    if (this.state.defcon > 1) return;
+    if (this.state.defcon > 3) return;
 
     const allSilos = [...this.state.playerUnits, ...this.state.enemyUnits];
     for (const silo of allSilos) {
@@ -221,9 +311,8 @@ export class Game {
       let closestDist = Infinity;
 
       for (const m of incomingMissiles) {
-        // Calculate current missile position based on progress
-        const curLat = m.fromLat + (m.toLat - m.fromLat) * m.progress;
-        const curLng = m.fromLng + (m.toLng - m.fromLng) * m.progress;
+        // Calculate current missile position based on progress (great-circle)
+        const [curLat, curLng] = lerpLatLng(m.fromLat, m.fromLng, m.toLat, m.toLng, m.progress);
         const dist = geoDistance(silo.lat, silo.lng, curLat, curLng);
 
         // Also check if the missile's target is near the silo
@@ -329,14 +418,18 @@ export class Game {
       }
     }
 
-    // Destroy units in range
+    // Damage units in range (HP-based)
     const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
     for (const unit of allUnits) {
       if (unit.state === 'destroyed') continue;
       const dist = geoDistance(lat, lng, unit.lat, unit.lng);
       if (dist < NUKE_KILL_RADIUS_DEG * 0.6) {
-        unit.state = 'destroyed';
-        unit.missiles = 0;
+        unit.hp -= 1;
+        if (unit.hp <= 0) {
+          unit.state = 'destroyed';
+          unit.missiles = 0;
+          this.addEvent(faction as 'player' | 'enemy', `${unit.faction.toUpperCase()} ${unit.type.toUpperCase()} DESTROYED`);
+        }
       }
     }
   }
@@ -360,8 +453,8 @@ export class Game {
     if (this.state.defcon <= 1) return;
     this.state.defcon = (this.state.defcon - 1) as DefconLevel;
 
-    // Phase durations: DEFCON 4=60s, 3=45s, 2=30s, 1=infinite (war)
-    const timerMap: Record<number, number> = { 4: 60, 3: 45, 2: 30, 1: 0 };
+    // Phase durations: DEFCON 4=240s(4min), 3=180s(3min), 2=120s(2min), 1=0(war)
+    const timerMap: Record<number, number> = { 4: 240, 3: 180, 2: 120, 1: 0 };
     this.state.defconTimer = timerMap[this.state.defcon] ?? 0;
 
     // Update phase based on DEFCON level
@@ -373,16 +466,21 @@ export class Game {
     };
     this.state.phase = phaseMap[this.state.defcon] ?? this.state.phase;
 
-    // DEFCON 4: Radars activate, fleets can move
+    // DEFCON 4: Radars activate, fleets can move, placement continues
     if (this.state.defcon === 4) {
       for (const u of [...this.state.playerUnits, ...this.state.enemyUnits]) {
         if (u.type === 'radar') u.state = 'armed';
       }
     }
 
-    // DEFCON 3: Placement ends, bombers can launch
+    // DEFCON 3: Placement ENDS, bombers can launch, silos can toggle mode
     if (this.state.defcon === 3) {
-      // No more placement
+      for (const u of [...this.state.playerUnits, ...this.state.enemyUnits]) {
+        if (u.type === 'silo') {
+          u.state = 'armed';
+          if (!u.mode) u.mode = 'defense';
+        }
+      }
     }
 
     // DEFCON 2: Naval combat enabled, prepare for war
@@ -392,7 +490,7 @@ export class Game {
       }
     }
 
-    // DEFCON 1: Full nuclear war
+    // DEFCON 1: Full nuclear war — all weapons live
     if (this.state.defcon === 1) {
       for (const u of [...this.state.playerUnits, ...this.state.enemyUnits]) {
         if (u.type === 'silo') {
@@ -436,9 +534,48 @@ export class Game {
       fuel: 30,
       maxFuel: 30,
       parentId: unit.id,
+      hp: 1,
+      maxHp: 1,
     };
 
     this.state.playerUnits.push(bomber);
+    return true;
+  }
+
+  /** Launch a fighter from an airbase or carrier */
+  public launchFighterFrom(unitId: string): boolean {
+    const unit = this.state.playerUnits.find(u => u.id === unitId);
+    if (!unit || unit.state === 'destroyed') return false;
+    if (unit.type !== 'airbase' && unit.type !== 'carrier') return false;
+    if (this.state.defcon > 3) return false;
+
+    const maxFighters = unit.type === 'airbase' ? 5 : 5;
+    const launched = unit.fightersLaunched ?? 0;
+    if (launched >= maxFighters) return false;
+
+    unit.fightersLaunched = launched + 1;
+
+    const fighter: GameUnit = {
+      id: uid(),
+      type: 'fighter',
+      faction: 'player',
+      lat: unit.lat,
+      lng: unit.lng,
+      state: 'moving',
+      missiles: 0,
+      maxMissiles: 0,
+      selected: false,
+      speed: 0.8,
+      targetLat: unit.lat + randFloat(-20, 20),
+      targetLng: unit.lng + randFloat(-20, 20),
+      fuel: 20,
+      maxFuel: 20,
+      parentId: unit.id,
+      hp: 1,
+      maxHp: 1,
+    };
+
+    this.state.playerUnits.push(fighter);
     return true;
   }
 
@@ -469,6 +606,8 @@ export class Game {
     }
 
     const cfg = UNIT_CONFIGS[type];
+    const hpMap: Record<string, number> = { silo: 3, radar: 1, airbase: 2, submarine: 1, battleship: 3, carrier: 2, bomber: 1 };
+    const defaultHp = hpMap[type] ?? 2;
     const unit: GameUnit = {
       id: uid(),
       type,
@@ -479,6 +618,8 @@ export class Game {
       missiles: cfg.missiles,
       maxMissiles: cfg.missiles,
       selected: false,
+      hp: defaultHp,
+      maxHp: defaultHp,
     };
 
     // Silos start in defense mode
@@ -486,9 +627,10 @@ export class Game {
       unit.mode = 'defense';
     }
 
-    // Submarines start stealthed
+    // Submarines start stealthed in passive sonar mode
     if (type === 'submarine') {
       unit.stealthed = true;
+      unit.sonarMode = 'passive';
       unit.speed = 0.3;
     }
 
@@ -531,17 +673,28 @@ export class Game {
     // Silos must be in launch mode to fire ICBMs
     if (unit.type === 'silo' && unit.mode !== 'launch') return false;
 
+    // Silo launch cooldown
+    if (unit.type === 'silo') {
+      const timeSinceLast = this.state.gameTime - (unit.lastLaunchTime ?? 0);
+      if (unit.lastLaunchTime && timeSinceLast < SILO_LAUNCH_COOLDOWN) return false;
+    }
+
     // Non-combat units can't launch
     if (unit.type === 'radar' || unit.type === 'airbase' || unit.type === 'carrier' || unit.type === 'battleship') return false;
 
-    // Submarines must surface first
-    if (unit.type === 'submarine' && unit.stealthed) {
-      unit.stealthed = false;
-      unit.state = 'armed';
-      return false; // surface this tick, can fire next
+    // Submarines must be in launch mode and surfaced
+    if (unit.type === 'submarine') {
+      if (unit.sonarMode !== 'launch') return false;
+      if (unit.stealthed) {
+        unit.stealthed = false;
+        unit.state = 'armed';
+        return false; // surface this tick, can fire next
+      }
     }
 
+    unit.lastLaunchTime = this.state.gameTime;
     this.launchMissileFromUnit(unit, lat, lng);
+    this.addEvent('player', `${unit.type.toUpperCase()} LAUNCHED MISSILE`);
     return true;
   }
 
@@ -572,13 +725,201 @@ export class Game {
       if (unit.state === 'destroyed' || unit.missiles === 0) continue;
       // Only launch from units in launch mode (or non-silo units)
       if (unit.type === 'silo' && unit.mode !== 'launch') continue;
-      if (unit.type === 'radar') continue;
+      if (unit.type === 'radar' || unit.type === 'fighter') continue;
+      if (unit.type === 'submarine' && unit.sonarMode !== 'launch') continue;
       while (unit.missiles > 0 && enemyCities.length > 0) {
         const target = enemyCities[cityIdx % enemyCities.length];
         this.launchMissileFromUnit(unit, target.lat + randFloat(-3,3), target.lng + randFloat(-3,3));
         cityIdx++;
       }
     }
+  }
+
+  /** Move naval units toward their target */
+  private updateNavalMovement(dt: number): void {
+    const navalTypes = ['submarine', 'battleship', 'carrier'];
+    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    for (const unit of allUnits) {
+      if (unit.state === 'destroyed') continue;
+      if (!navalTypes.includes(unit.type)) continue;
+      if (unit.targetLat == null || unit.targetLng == null) continue;
+
+      const dist = geoDistance(unit.lat, unit.lng, unit.targetLat, unit.targetLng);
+      if (dist < 2) {
+        // Arrived
+        unit.targetLat = undefined;
+        unit.targetLng = undefined;
+        if (unit.state === 'moving') unit.state = 'idle';
+        continue;
+      }
+
+      const speed = (unit.speed ?? NAVAL_MOVE_SPEED) * dt * 10;
+      const fraction = Math.min(speed / dist, 1);
+      unit.lat += (unit.targetLat - unit.lat) * fraction;
+      unit.lng += (unit.targetLng - unit.lng) * fraction;
+      unit.state = 'moving';
+    }
+  }
+
+  /** Battleship auto-attack enemy surface ships + bombers; Carrier depth charges vs subs */
+  private updateNavalCombat(): void {
+    if (this.state.defcon > 2) return;
+    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+
+    // Battleship anti-air: shoot down enemy bombers in range
+    for (const unit of allUnits) {
+      if (unit.state === 'destroyed' || unit.type !== 'battleship') continue;
+      const aaKey = `aa_${unit.id}`;
+      const lastAA = this.abmCooldowns.get(aaKey) ?? 0;
+      if (this.state.gameTime - lastAA < 4) continue;
+
+      const enemyBombers = allUnits.filter(b =>
+        b.type === 'bomber' &&
+        b.faction !== unit.faction &&
+        b.state !== 'destroyed' &&
+        geoDistance(unit.lat, unit.lng, b.lat, b.lng) < 6
+      );
+      if (enemyBombers.length > 0) {
+        const target = enemyBombers[0];
+        this.abmCooldowns.set(aaKey, this.state.gameTime);
+        target.hp -= 1;
+        if (target.hp <= 0) {
+          target.state = 'destroyed';
+          target.missiles = 0;
+          this.addEvent(unit.faction, 'BOMBER SHOT DOWN BY BATTLESHIP');
+        }
+      }
+    }
+
+    for (const unit of allUnits) {
+      if (unit.state === 'destroyed') continue;
+
+      // Battleship: attack enemy surface ships within 8 degrees
+      if (unit.type === 'battleship') {
+        const cooldownKey = `naval_${unit.id}`;
+        const lastFire = this.abmCooldowns.get(cooldownKey) ?? 0;
+        if (this.state.gameTime - lastFire < 5) continue;
+
+        const enemies = allUnits.filter(e =>
+          e.faction !== unit.faction &&
+          e.state !== 'destroyed' &&
+          (e.type === 'battleship' || e.type === 'carrier') &&
+          geoDistance(unit.lat, unit.lng, e.lat, e.lng) < 8
+        );
+
+        if (enemies.length > 0) {
+          const target = enemies[0];
+          this.abmCooldowns.set(cooldownKey, this.state.gameTime);
+          // Visual: short-range non-nuke arc
+          this.state.missiles.push({
+            id: uid(),
+            faction: unit.faction,
+            fromLat: unit.lat,
+            fromLng: unit.lng,
+            toLat: target.lat,
+            toLng: target.lng,
+            progress: 0.5, // starts halfway — short range
+            state: 'flying',
+            explodeTimer: 0,
+            isNuke: false,
+          });
+          target.hp -= 1;
+          if (target.hp <= 0) {
+            target.state = 'destroyed';
+            target.missiles = 0;
+            this.addEvent(unit.faction, `${target.type.toUpperCase()} SUNK`);
+          }
+        }
+      }
+
+      // Carrier: depth charges vs submarines within 6 degrees
+      if (unit.type === 'carrier') {
+        const cooldownKey = `depth_${unit.id}`;
+        const lastFire = this.abmCooldowns.get(cooldownKey) ?? 0;
+        if (this.state.gameTime - lastFire < 8) continue;
+
+        const subs = allUnits.filter(e =>
+          e.faction !== unit.faction &&
+          e.state !== 'destroyed' &&
+          e.type === 'submarine' &&
+          geoDistance(unit.lat, unit.lng, e.lat, e.lng) < 6
+        );
+
+        if (subs.length > 0) {
+          const target = subs[0];
+          this.abmCooldowns.set(cooldownKey, this.state.gameTime);
+          // Reveal sub
+          target.stealthed = false;
+          target.hp -= 1;
+          // Small explosion ring at sub location
+          this.state.explosions.push({
+            id: uid(),
+            lat: target.lat,
+            lng: target.lng,
+            faction: unit.faction,
+            radius: 0.02,
+            maxRadius: 0.15,
+            alpha: 0.5,
+            age: 0,
+          });
+          if (target.hp <= 0) {
+            target.state = 'destroyed';
+            target.missiles = 0;
+            this.addEvent(unit.faction, 'SUBMARINE SUNK BY DEPTH CHARGES');
+          }
+        }
+      }
+    }
+  }
+
+  /** Victory countdown: when 80% of nukes are used, start countdown */
+  private updateVictoryCountdown(dt: number): void {
+    if (this.state.phase !== 'combat') return;
+    if (this.state.totalNukesAtStart <= 0) return;
+
+    if (this.state.victoryCountdown < 0) {
+      // Check if 80% of nukes are expended
+      const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+      const remainingNukes = allUnits
+        .filter(u => u.state !== 'destroyed')
+        .reduce((s, u) => s + u.missiles, 0);
+      const usedFraction = 1 - (remainingNukes / this.state.totalNukesAtStart);
+      if (usedFraction >= 0.8) {
+        this.state.victoryCountdown = 120; // 120 seconds
+        this.addEvent('player', 'VICTORY COUNTDOWN INITIATED — 80% OF NUKES EXPENDED');
+      }
+    } else {
+      this.state.victoryCountdown -= dt;
+      if (this.state.victoryCountdown <= 0) {
+        this.state.victoryCountdown = 0;
+        this.state.phase = 'ended';
+      }
+    }
+  }
+
+  /** Move a naval unit to a destination */
+  public moveNavalUnit(unitId: string, lat: number, lng: number): boolean {
+    const unit = this.state.playerUnits.find(u => u.id === unitId);
+    if (!unit || unit.state === 'destroyed') return false;
+    if (!['submarine', 'battleship', 'carrier'].includes(unit.type)) return false;
+    unit.targetLat = lat;
+    unit.targetLng = lng;
+    unit.state = 'moving';
+    if (!unit.speed) unit.speed = NAVAL_MOVE_SPEED;
+    return true;
+  }
+
+  /** Cycle submarine sonar mode: passive → active → launch → passive */
+  public cycleSubMode(unitId: string): string | null {
+    const unit = this.state.playerUnits.find(u => u.id === unitId);
+    if (!unit || unit.type !== 'submarine' || unit.state === 'destroyed') return null;
+    const modes: Array<'passive' | 'active' | 'launch'> = ['passive', 'active', 'launch'];
+    const current = unit.sonarMode ?? 'passive';
+    const nextIdx = (modes.indexOf(current) + 1) % modes.length;
+    unit.sonarMode = modes[nextIdx];
+    // Update stealth based on mode
+    unit.stealthed = unit.sonarMode === 'passive';
+    return unit.sonarMode;
   }
 
   private combatStartTime = 0;
@@ -625,5 +966,18 @@ export class Game {
     this.state = this.createInitialState();
     this.lastTime = 0;
     this.abmCooldowns.clear();
+  }
+
+  public setSpeed(speed: number): void {
+    if ([1, 5, 10, 20].includes(speed)) {
+      this.state.gameSpeed = speed;
+    }
+  }
+
+  public addEvent(faction: Faction, message: string): void {
+    this.state.events.unshift({ id: uid(), faction, message, time: this.state.gameTime });
+    if (this.state.events.length > 20) {
+      this.state.events.length = 20;
+    }
   }
 }

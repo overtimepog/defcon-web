@@ -1,6 +1,7 @@
 
 import type { GameState, GameUnit, Faction } from './definitions';
-import { uid, randItem, randFloat } from './utils';
+import { ENEMY_NAVAL_ZONES, ENEMY_LAND_ZONES, isInZones } from './definitions';
+import { uid, randItem, randFloat, geoDistance } from './utils';
 
 /**
  * AI that manages enemy units — places expanded unit types, toggles silo modes,
@@ -11,73 +12,98 @@ export class AIController {
   private lastModeToggleTime = 0;
   private lastBomberLaunchTime = 0;
   private lastSubSurfaceTime = 0;
+  private lastFighterLaunchTime = 0;
+
+  /** Pick a random point inside one of the given zones */
+  private randomPointInZones(zones: typeof ENEMY_NAVAL_ZONES): { lat: number; lng: number } {
+    const zone = randItem(zones);
+    return {
+      lat: randFloat(zone.minLat, zone.maxLat),
+      lng: randFloat(zone.minLng, zone.maxLng),
+    };
+  }
+
+  /** Place a land unit near an enemy city, validated against enemy land zones */
+  private placeLandUnit(state: GameState, anchor: { lat: number; lng: number }, spread: number): { lat: number; lng: number } {
+    // Try up to 10 times to place within enemy land zones
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const lat = anchor.lat + randFloat(-spread, spread);
+      const lng = anchor.lng + randFloat(-spread, spread);
+      if (isInZones(lat, lng, ENEMY_LAND_ZONES)) {
+        return { lat, lng };
+      }
+    }
+    // Fallback: place near the anchor city (it's already on enemy land)
+    return { lat: anchor.lat + randFloat(-3, 3), lng: anchor.lng + randFloat(-3, 3) };
+  }
 
   /** Called once after game state is initialized to set up enemy positions */
   public placeEnemyUnits(state: GameState): void {
     const enemyCities = state.cities.filter(c => c.faction === 'enemy' && c.alive);
-    const playerCities = state.cities.filter(c => c.faction === 'player' && c.alive);
 
-    // Place 4 silos near enemy cities — start in defense mode
-    for (let i = 0; i < 4; i++) {
+    // Place 6 silos near enemy cities — start in defense mode
+    for (let i = 0; i < 6; i++) {
       const anchor = enemyCities[i % enemyCities.length];
+      const pos = this.placeLandUnit(state, anchor, 8);
       state.enemyUnits.push({
         id: uid(),
         type: 'silo',
         faction: 'enemy',
-        lat: anchor.lat + randFloat(-8, 8),
-        lng: anchor.lng + randFloat(-8, 8),
+        lat: pos.lat,
+        lng: pos.lng,
         state: 'idle',
         missiles: 10,
         maxMissiles: 10,
         selected: false,
         mode: 'defense',
+        hp: 3,
+        maxHp: 3,
       });
     }
 
-    // Place 2 radars
-    for (let i = 0; i < 2; i++) {
+    // Place 4 radars spread across enemy territory
+    for (let i = 0; i < 4; i++) {
       const anchor = enemyCities[i % enemyCities.length];
+      const pos = this.placeLandUnit(state, anchor, 12);
       state.enemyUnits.push({
         id: uid(),
         type: 'radar',
         faction: 'enemy',
-        lat: anchor.lat + randFloat(-12, 12),
-        lng: anchor.lng + randFloat(-12, 12),
+        lat: pos.lat,
+        lng: pos.lng,
         state: 'idle',
         missiles: 0,
         maxMissiles: 0,
         selected: false,
+        hp: 1,
+        maxHp: 1,
       });
     }
 
     // Place 2 airbases near enemy cities
     for (let i = 0; i < 2; i++) {
       const anchor = enemyCities[i % enemyCities.length];
+      const pos = this.placeLandUnit(state, anchor, 6);
       state.enemyUnits.push({
         id: uid(),
         type: 'airbase',
         faction: 'enemy',
-        lat: anchor.lat + randFloat(-6, 6),
-        lng: anchor.lng + randFloat(-6, 6),
+        lat: pos.lat,
+        lng: pos.lng,
         state: 'idle',
         missiles: 0,
         maxMissiles: 0,
         selected: false,
         bombersLaunched: 0,
         fightersLaunched: 0,
+        hp: 2,
+        maxHp: 2,
       });
     }
 
-    // Place 4 submarines in ocean areas heading toward player
-    for (let i = 0; i < 4; i++) {
-      // Position subs in various ocean areas
-      const positions = [
-        { lat: randFloat(30, 55), lng: randFloat(-40, -10) },  // North Atlantic
-        { lat: randFloat(10, 40), lng: randFloat(-30, 0) },    // Mid Atlantic
-        { lat: randFloat(20, 50), lng: randFloat(150, 180) },  // Pacific
-        { lat: randFloat(-10, 20), lng: randFloat(60, 100) },  // Indian Ocean
-      ];
-      const pos = positions[i];
+    // Place 6 submarines in ocean zones — spread across strategic positions
+    for (let i = 0; i < 6; i++) {
+      const pos = this.randomPointInZones(ENEMY_NAVAL_ZONES);
       state.enemyUnits.push({
         id: uid(),
         type: 'submarine',
@@ -85,38 +111,45 @@ export class AIController {
         lat: pos.lat,
         lng: pos.lng,
         state: 'idle',
-        missiles: 3,
-        maxMissiles: 3,
+        missiles: 5,
+        maxMissiles: 5,
         selected: false,
         stealthed: true,
+        sonarMode: 'passive' as const,
         speed: 0.3,
+        hp: 1,
+        maxHp: 1,
       });
     }
 
-    // Place 2 battleships
+    // Place 2 battleships in ocean zones
     for (let i = 0; i < 2; i++) {
+      const pos = this.randomPointInZones(ENEMY_NAVAL_ZONES);
       state.enemyUnits.push({
         id: uid(),
         type: 'battleship',
         faction: 'enemy',
-        lat: randFloat(30, 55),
-        lng: randFloat(10, 50),
+        lat: pos.lat,
+        lng: pos.lng,
         state: 'idle',
         missiles: 0,
         maxMissiles: 0,
         selected: false,
         speed: 0.2,
+        hp: 3,
+        maxHp: 3,
       });
     }
 
-    // Place 2 carriers
+    // Place 2 carriers in ocean zones
     for (let i = 0; i < 2; i++) {
+      const pos = this.randomPointInZones(ENEMY_NAVAL_ZONES);
       state.enemyUnits.push({
         id: uid(),
         type: 'carrier',
         faction: 'enemy',
-        lat: randFloat(20, 50),
-        lng: randFloat(40, 120),
+        lat: pos.lat,
+        lng: pos.lng,
         state: 'idle',
         missiles: 0,
         maxMissiles: 0,
@@ -124,24 +157,30 @@ export class AIController {
         speed: 0.2,
         bombersLaunched: 0,
         fightersLaunched: 0,
+        hp: 2,
+        maxHp: 2,
       });
     }
   }
 
   /** AI tick — called every frame during combat */
   public tick(state: GameState, now: number): void {
-    if (state.defcon > 1 || state.phase !== 'combat') {
-      // Pre-combat: launch bombers from airbases at DEFCON 3
-      if (state.defcon <= 3 && state.defcon > 1) {
-        this.launchBombersFromBases(state, now);
-      }
-      return;
+    // DEFCON 4+: move naval units toward strategic positions
+    if (state.defcon <= 4) {
+      this.moveNavalUnits(state, now);
     }
 
-    // DEFCON 1 — full war
-    this.manageSiloModes(state, now);
+    // DEFCON 3+: launch bombers, fighters, manage silo modes
+    if (state.defcon <= 3) {
+      this.launchBombersFromBases(state, now);
+      this.launchFightersFromBases(state, now);
+      this.manageSiloModes(state, now);
+    }
+
+    // DEFCON 1 only: launch nukes, surface subs
+    if (state.defcon > 1 || state.phase !== 'combat') return;
+
     this.surfaceSubmarines(state, now);
-    this.launchBombersFromBases(state, now);
 
     const cooldown = state.aiCooldown;
     if (now - this.lastLaunchTime < cooldown) return;
@@ -160,14 +199,15 @@ export class AIController {
     if (units.length === 0) return;
 
     const unit = randItem(units);
-    const target = randItem(playerCities);
+    // Spread targets across different cities
+    const target = playerCities[Math.floor(Math.random() * playerCities.length)];
 
     this.launchMissile(state, unit, target.lat + randFloat(-2, 2), target.lng + randFloat(-2, 2));
     this.lastLaunchTime = now;
     state.aiCooldown = randFloat(1500, 4000);
   }
 
-  /** AI manages silo modes: keep 1 in defense, gradually switch others to launch */
+  /** AI manages silo modes: keep 1-2 in defense, gradually switch others to launch at DEFCON 1 */
   private manageSiloModes(state: GameState, now: number): void {
     if (now - this.lastModeToggleTime < 8000) return;
     this.lastModeToggleTime = now;
@@ -179,15 +219,66 @@ export class AIController {
     const launchSilos = silos.filter(s => s.mode === 'launch');
     const incomingThreats = state.missiles.filter(m => m.faction === 'player' && m.state === 'flying').length;
 
+    // Before DEFCON 1: keep all silos in defense mode
+    if (state.defcon > 1) {
+      for (const silo of silos) {
+        if (silo.mode !== 'defense') silo.mode = 'defense';
+      }
+      return;
+    }
+
+    // DEFCON 1: manage offense vs defense balance
     if (incomingThreats > 2 && launchSilos.length > 0) {
+      // Under heavy fire — switch more to defense
       const silo = randItem(launchSilos);
       silo.mode = 'defense';
-    } else if (defenseSilos.length > 1 && incomingThreats < 2) {
+    } else if (defenseSilos.length > 2 && incomingThreats < 2) {
+      // Low threat — switch one to launch, keeping at least 2 in defense
       const silo = randItem(defenseSilos);
       silo.mode = 'launch';
-    } else if (defenseSilos.length === silos.length && silos.length > 1) {
-      for (let i = 1; i < silos.length; i++) {
+    } else if (defenseSilos.length === silos.length && silos.length > 2) {
+      // Initial state — switch most to launch, keep 2 defending
+      for (let i = 2; i < silos.length; i++) {
         silos[i].mode = 'launch';
+      }
+    }
+  }
+
+  /** AI moves naval units toward strategic positions from DEFCON 4 */
+  private lastNavalMoveTime = 0;
+  private moveNavalUnits(state: GameState, now: number): void {
+    if (now - this.lastNavalMoveTime < 15000) return;
+    this.lastNavalMoveTime = now;
+
+    const playerCities = state.cities.filter(c => c.faction === 'player' && c.alive);
+    if (playerCities.length === 0) return;
+
+    for (const unit of state.enemyUnits) {
+      if (unit.state === 'destroyed') continue;
+      if (unit.targetLat != null) continue; // already moving
+
+      if (unit.type === 'submarine' && unit.stealthed) {
+        // Move subs toward player coastline for future SLBM launch
+        const target = randItem(playerCities);
+        // Position ~20 degrees offshore from target city
+        unit.targetLat = target.lat + randFloat(-10, 5);
+        unit.targetLng = target.lng + randFloat(-15, 15);
+        unit.state = 'moving';
+        if (!unit.speed) unit.speed = 0.3;
+      } else if (unit.type === 'battleship') {
+        // Move battleships toward player naval areas
+        const target = randItem(playerCities);
+        unit.targetLat = target.lat + randFloat(-15, 5);
+        unit.targetLng = target.lng + randFloat(-20, 20);
+        unit.state = 'moving';
+        if (!unit.speed) unit.speed = 0.2;
+      } else if (unit.type === 'carrier') {
+        // Move carriers within bomber range of player territory
+        const target = randItem(playerCities);
+        unit.targetLat = target.lat + randFloat(-20, -5);
+        unit.targetLng = target.lng + randFloat(-15, 15);
+        unit.state = 'moving';
+        if (!unit.speed) unit.speed = 0.2;
       }
     }
   }
@@ -243,6 +334,49 @@ export class AIController {
       fuel: 30,
       maxFuel: 30,
       parentId: base.id,
+      hp: 1,
+      maxHp: 1,
+    });
+  }
+
+  /** Launch fighters from airbases/carriers to intercept player bombers */
+  private launchFightersFromBases(state: GameState, now: number): void {
+    if (now - this.lastFighterLaunchTime < 15000) return;
+    this.lastFighterLaunchTime = now;
+
+    // Only launch if there are player bombers in the air
+    const playerBombers = state.playerUnits.filter(u => u.type === 'bomber' && u.state !== 'destroyed');
+    if (playerBombers.length === 0) return;
+
+    const bases = state.enemyUnits.filter(
+      u => (u.type === 'airbase' || u.type === 'carrier') &&
+        u.state !== 'destroyed' &&
+        (u.fightersLaunched ?? 0) < 5
+    );
+    if (bases.length === 0) return;
+
+    const base = randItem(bases);
+    base.fightersLaunched = (base.fightersLaunched ?? 0) + 1;
+
+    const target = randItem(playerBombers);
+    state.enemyUnits.push({
+      id: uid(),
+      type: 'fighter',
+      faction: 'enemy',
+      lat: base.lat,
+      lng: base.lng,
+      state: 'moving',
+      missiles: 0,
+      maxMissiles: 0,
+      selected: false,
+      speed: 0.8,
+      targetLat: target.lat,
+      targetLng: target.lng,
+      fuel: 20,
+      maxFuel: 20,
+      parentId: base.id,
+      hp: 1,
+      maxHp: 1,
     });
   }
 

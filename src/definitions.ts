@@ -5,7 +5,7 @@ export const DEFCON_PHASES = [5, 4, 3, 2, 1] as const;
 export type DefconLevel = 5 | 4 | 3 | 2 | 1;
 
 export type Faction = 'player' | 'enemy';
-export type UnitType = 'silo' | 'fleet' | 'radar' | 'bomber' | 'airbase' | 'submarine' | 'battleship' | 'carrier';
+export type UnitType = 'silo' | 'fleet' | 'radar' | 'bomber' | 'fighter' | 'airbase' | 'submarine' | 'battleship' | 'carrier';
 export type UnitState = 'idle' | 'armed' | 'launching' | 'destroyed' | 'moving';
 export type MissileState = 'flying' | 'exploded' | 'intercepted';
 
@@ -45,6 +45,13 @@ export interface GameUnit {
   // fighters spawned (for carriers/airbases)
   fightersLaunched?: number;
   bombersLaunched?: number;
+  // health
+  hp: number;
+  maxHp: number;
+  // submarine sonar mode
+  sonarMode?: 'passive' | 'active' | 'launch';
+  // last missile launch timestamp
+  lastLaunchTime?: number;
 }
 
 export interface Missile {
@@ -73,6 +80,13 @@ export interface Explosion {
 
 export type GamePhase = 'placement' | 'defcon4' | 'defcon3' | 'defcon2' | 'combat' | 'ended';
 
+export interface GameEvent {
+  id: string;
+  time: number;
+  faction: Faction;
+  message: string;
+}
+
 export interface GameState {
   defcon: DefconLevel;
   phase: GamePhase;
@@ -90,6 +104,10 @@ export interface GameState {
   aiCooldown: number;
   totalEnemyPop: number;
   totalPlayerPop: number;
+  gameSpeed: number;
+  totalNukesAtStart: number;
+  victoryCountdown: number;
+  events: GameEvent[];
 }
 
 // City data
@@ -114,24 +132,26 @@ export const CITIES: Omit<City, 'alive'>[] = [
   { id: 'kha',     name: 'Kharkov',       faction: 'enemy', lat: 49.99, lng: 36.23,  population: 1.4 },
 ];
 
-export const UNIT_CONFIGS: Record<UnitType, { missiles: number; icon: string; label: string; color: string }> = {
+export const UNIT_CONFIGS: Record<UnitType, { missiles: number; icon: string; label: string; color: string; maxFighters?: number; maxBombers?: number }> = {
   silo:       { missiles: 10, icon: '🔴', label: 'SILO',       color: '#ff4444' },
   fleet:      { missiles: 10, icon: '🚢', label: 'FLEET',      color: '#4488ff' },
   radar:      { missiles: 0,  icon: '📡', label: 'RADAR',      color: '#ffcc00' },
   bomber:     { missiles: 1,  icon: '✈️', label: 'BOMBER',     color: '#ff88ff' },
-  airbase:    { missiles: 0,  icon: '🛩️', label: 'AIRBASE',    color: '#cc88ff' },
-  submarine:  { missiles: 3,  icon: '🔻', label: 'SUB',        color: '#00ccaa' },
+  fighter:    { missiles: 0,  icon: '🔷', label: 'FIGHTER',    color: '#66aaff' },
+  airbase:    { missiles: 0,  icon: '🛩️', label: 'AIRBASE',    color: '#cc88ff', maxFighters: 5, maxBombers: 5 },
+  submarine:  { missiles: 5,  icon: '🔻', label: 'SUB',        color: '#00ccaa' },
   battleship: { missiles: 0,  icon: '⚓', label: 'BATTLESHIP', color: '#8888ff' },
-  carrier:    { missiles: 0,  icon: '🛡️', label: 'CARRIER',    color: '#44ccff' },
+  carrier:    { missiles: 0,  icon: '🛡️', label: 'CARRIER',    color: '#44ccff', maxFighters: 5, maxBombers: 2 },
 };
 
 export const PLACEMENT_LIMITS: Record<UnitType, number> = {
-  silo:       4,
+  silo:       6,
   fleet:      0, // legacy — use sub/battleship/carrier instead
-  radar:      2,
+  radar:      4,
   bomber:     0, // spawned from airbases
+  fighter:    0, // spawned from airbases/carriers
   airbase:    2,
-  submarine:  4,
+  submarine:  6,
   battleship: 2,
   carrier:    2,
 };
@@ -185,6 +205,26 @@ export const ENEMY_LAND_ZONES: TerritoryZone[] = [
 
 export const LAND_UNIT_TYPES: UnitType[] = ['silo', 'radar', 'airbase'];
 export const NAVAL_UNIT_TYPES: UnitType[] = ['submarine', 'battleship', 'carrier', 'fleet'];
+
+// Enemy naval zones — ocean areas where AI places ships
+export const ENEMY_NAVAL_ZONES: TerritoryZone[] = [
+  // North Atlantic (near Europe)
+  { name: 'NE Atlantic', minLat: 45, maxLat: 65, minLng: -20, maxLng: 0 },
+  // Arctic / Barents Sea
+  { name: 'Barents Sea', minLat: 65, maxLat: 75, minLng: 15, maxLng: 45 },
+  // Norwegian Sea
+  { name: 'Norwegian Sea', minLat: 60, maxLat: 70, minLng: -5, maxLng: 15 },
+  // Mediterranean (eastern)
+  { name: 'E. Mediterranean', minLat: 32, maxLat: 40, minLng: 20, maxLng: 36 },
+  // North Pacific (western)
+  { name: 'W. Pacific', minLat: 25, maxLat: 50, minLng: 130, maxLng: 165 },
+  // Sea of Japan
+  { name: 'Sea of Japan', minLat: 35, maxLat: 50, minLng: 128, maxLng: 140 },
+  // Indian Ocean
+  { name: 'Indian Ocean', minLat: -10, maxLat: 20, minLng: 55, maxLng: 90 },
+  // South China Sea
+  { name: 'South China Sea', minLat: 5, maxLat: 22, minLng: 105, maxLng: 120 },
+];
 
 /** Check if a lat/lng is within any of the given zones */
 export function isInZones(lat: number, lng: number, zones: TerritoryZone[]): boolean {

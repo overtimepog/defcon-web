@@ -2,7 +2,7 @@ import { useRef, useEffect, useCallback, useState, memo } from 'react';
 import Globe from 'react-globe.gl';
 import * as THREE from 'three';
 import type { GameUnit, Explosion } from './definitions';
-import { geoDistance } from './utils';
+import { geoDistance, lerpLatLng } from './utils';
 import { getCountryFaction } from './territories';
 
 // ---- Faction colors ----
@@ -86,6 +86,9 @@ interface UnitHtmlData {
   missiles: number;
   selected: boolean;
   mode?: string;
+  sonarMode?: string;
+  hp: number;
+  maxHp: number;
 }
 
 interface CityData {
@@ -105,6 +108,8 @@ interface ArcData {
   endLat: number;
   endLng: number;
   faction: string;
+  progress: number;
+  isNuke: boolean;
 }
 
 interface RingData {
@@ -121,7 +126,7 @@ interface GlobeRendererProps {
   enemyUnits: GameUnit[];
   selectedUnit: string | null;
   cities: CityData[];
-  missiles: { id: string; fromLat: number; fromLng: number; toLat: number; toLng: number; progress: number; state: string; faction: string }[];
+  missiles: { id: string; fromLat: number; fromLng: number; toLat: number; toLng: number; progress: number; state: string; faction: string; isNuke?: boolean }[];
   explosions: Explosion[];
   onGlobeClick: (lat: number, lng: number, button: number) => void;
   onUnitClick: (unitId: string, button: number) => void;
@@ -205,19 +210,28 @@ function GlobeRendererInner({
     missiles: u.missiles,
     selected: u.id === selectedUnit,
     mode: u.mode,
+    sonarMode: u.sonarMode,
+    hp: u.hp,
+    maxHp: u.maxHp,
   }));
 
-  // Build arc data for missiles
+  // Build arc data for missiles — show full arc from launch origin to current position
   const arcData: ArcData[] = missiles
-    .filter(m => m.state !== 'exploded')
-    .map(m => ({
-      id: m.id,
-      startLat: m.fromLat,
-      startLng: m.fromLng,
-      endLat: m.toLat,
-      endLng: m.toLng,
-      faction: m.faction,
-    }));
+    .filter(m => m.state === 'flying' && m.progress > 0)
+    .map(m => {
+      // Full arc from launch point to current missile head position
+      const [eLat, eLng] = lerpLatLng(m.fromLat, m.fromLng, m.toLat, m.toLng, m.progress);
+      return {
+        id: m.id,
+        startLat: m.fromLat,
+        startLng: m.fromLng,
+        endLat: eLat,
+        endLng: eLng,
+        faction: m.faction,
+        progress: m.progress,
+        isNuke: (m as any).isNuke ?? true,
+      };
+    });
 
   // Build radar coverage rings for player radar/silo units
   const radarRings: RingData[] = playerUnits
@@ -326,8 +340,11 @@ function GlobeRendererInner({
     el.className = `unit-marker unit-${d.type} unit-${d.faction} unit-state-${d.state}`;
     if (d.selected) el.classList.add('unit-selected');
     if (d.mode) el.classList.add(`unit-mode-${d.mode}`);
+    if (d.hp < d.maxHp && d.state !== 'destroyed') el.classList.add('unit-damaged');
 
-    const modeTag = d.type === 'silo' && d.mode ? ` [${d.mode === 'launch' ? 'ICBM' : 'ABM'}]` : '';
+    const modeTag = d.type === 'silo' && d.mode ? ` [${d.mode === 'launch' ? 'ICBM' : 'ABM'}]`
+      : d.type === 'submarine' && d.sonarMode ? ` [${d.sonarMode === 'passive' ? 'PSV' : d.sonarMode === 'active' ? 'ACT' : 'MRBM'}]`
+      : '';
     el.innerHTML = `
       <div class="unit-icon">${svg}</div>
       <div class="unit-label-tag">${d.type.toUpperCase()}${modeTag}</div>
@@ -407,20 +424,29 @@ function GlobeRendererInner({
         onLabelClick={handleLabelClick}
         onLabelRightClick={handleLabelRightClick}
 
-        // Arcs layer — missiles in flight
+        // Arcs layer — missile trails (full arc from origin to head)
         arcsData={arcData}
         arcStartLat="startLat"
         arcStartLng="startLng"
         arcEndLat="endLat"
         arcEndLng="endLng"
         arcColor={(d: any) => d.faction === 'player'
-          ? ['#FF8800', '#FFAA00']
+          ? ['#FF8800', '#FFCC44']
           : ['#FF4444', '#FF2222']}
-        arcStroke={0.5}
-        arcDashLength={0.4}
-        arcDashGap={0.15}
-        arcDashAnimateTime={1200}
-        arcAltitudeAutoScale={0.45}
+        arcStroke={(d: any) => d.isNuke ? 1.8 : 0.8}
+        arcDashLength={1}
+        arcDashGap={0}
+        arcDashAnimateTime={0}
+        arcAltitude={(d: any) => {
+          // Higher arc for nukes, lower for ABM/conventional
+          if (!d.isNuke) return 0.04;
+          // Scale altitude with distance between start and end
+          const dlat = d.endLat - d.startLat;
+          const dlng = d.endLng - d.startLng;
+          const dist = Math.sqrt(dlat * dlat + dlng * dlng);
+          return Math.min(0.05 + dist * 0.004, 0.35);
+        }}
+        arcsTransitionDuration={0}
 
         // Rings layer — explosions + radar
         ringsData={ringData}

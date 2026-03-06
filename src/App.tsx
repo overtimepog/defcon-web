@@ -24,9 +24,9 @@ function phaseRestrictions(phase: string): string {
   const msgs: Record<string, string> = {
     'placement': 'PLACE UNITS on your territory',
     'defcon4': 'PLACEMENT + RADAR ACTIVE',
-    'defcon3': 'BOMBERS CAN LAUNCH — No more placement',
-    'defcon2': 'NAVAL COMBAT ENABLED',
-    'combat': 'ALL WEAPONS LIVE',
+    'defcon3': 'BOMBERS CAN LAUNCH — SILOS CAN DEFEND',
+    'defcon2': 'NAVAL COMBAT ENABLED — PREPARE FOR WAR',
+    'combat': 'ALL WEAPONS LIVE — GLOBAL THERMONUCLEAR WAR',
   };
   return msgs[phase] ?? '';
 }
@@ -191,6 +191,10 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
         gameRef.current?.deselectAll();
         setCurrentPlacement(null);
       }
+      if (e.key === '1') gameRef.current?.setSpeed(1);
+      if (e.key === '2') gameRef.current?.setSpeed(5);
+      if (e.key === '3') gameRef.current?.setSpeed(10);
+      if (e.key === '4') gameRef.current?.setSpeed(20);
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
@@ -237,15 +241,36 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
         showMsg(`Cannot place more ${placement.toUpperCase()} units`);
         setCurrentPlacement(null);
       }
-    } else if (s.selectedUnit && s.defcon === 1) {
-      if (game.launchMissileAt(lat, lng)) {
-        showMsg('NUCLEAR MISSILE LAUNCHED');
-      } else {
-        const selUnit = s.playerUnits.find(u => u.id === s.selectedUnit);
-        if (selUnit?.type === 'silo' && selUnit.mode === 'defense') {
+    } else if (s.selectedUnit) {
+      const selUnit = s.playerUnits.find(u => u.id === s.selectedUnit);
+      if (!selUnit) return;
+
+      // DEFCON 1: launch missiles from silos/subs
+      if (s.defcon === 1 && selUnit.missiles > 0) {
+        if (game.launchMissileAt(lat, lng)) {
+          showMsg('NUCLEAR MISSILE LAUNCHED');
+        } else if (selUnit.type === 'silo' && selUnit.mode === 'defense') {
           showMsg('SILO IN ABM DEFENSE MODE — Right-click silo to switch to ICBM');
+        } else if (selUnit.type === 'submarine' && selUnit.sonarMode !== 'launch') {
+          showMsg('SUB NOT IN LAUNCH MODE — Right-click to cycle mode');
+        } else if (selUnit.type === 'silo' && selUnit.lastLaunchTime) {
+          const remaining = 8 - (s.gameTime - selUnit.lastLaunchTime);
+          if (remaining > 0) showMsg(`SILO RELOADING — ${Math.ceil(remaining)}s`);
+        }
+        return;
+      }
+
+      // Naval unit movement (select naval unit, click ocean)
+      if (['submarine', 'battleship', 'carrier'].includes(selUnit.type)) {
+        if (game.moveNavalUnit(selUnit.id, lat, lng)) {
+          showMsg(`MOVING TO [${lat.toFixed(1)}, ${lng.toFixed(1)}]`);
+          return;
         }
       }
+
+      // Nothing else to do — deselect
+      game.deselectAll();
+      setCurrentPlacement(null);
     } else {
       // Click on empty globe: deselect
       game.deselectAll();
@@ -259,11 +284,20 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
     if (!game) return;
     const unit = game.state.playerUnits.find(u => u.id === unitId);
     if (unit) {
-      // Double-click or right-click on silo toggles mode
+      // Right-click on silo toggles mode
       if (unit.type === 'silo' && button === 2) {
         game.toggleSiloMode(unitId);
         const newMode = unit.mode === 'launch' ? 'defense' : 'launch';
         showMsg(`SILO MODE: ${newMode === 'launch' ? 'ICBM LAUNCH' : 'ABM DEFENSE'}`);
+        return;
+      }
+      // Right-click on submarine cycles sonar mode
+      if (unit.type === 'submarine' && button === 2) {
+        const mode = game.cycleSubMode(unitId);
+        if (mode) {
+          const modeLabels: Record<string, string> = { passive: 'PASSIVE SONAR', active: 'ACTIVE SONAR', launch: 'MRBM LAUNCH' };
+          showMsg(`SUB MODE: ${modeLabels[mode] ?? mode.toUpperCase()}`);
+        }
         return;
       }
       game.selectUnit(unitId);
@@ -273,6 +307,10 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
       } else if (unit.type === 'silo') {
         const modeStr = unit.mode === 'launch' ? 'ICBM' : 'ABM';
         showMsg(`Selected SILO [${modeStr}] — ${unit.missiles} missiles remaining`);
+      } else if (unit.type === 'submarine') {
+        const modeLabels: Record<string, string> = { passive: 'PASSIVE', active: 'ACTIVE', launch: 'LAUNCH' };
+        const modeStr = modeLabels[unit.sonarMode ?? 'passive'] ?? 'PASSIVE';
+        showMsg(`Selected SUB [${modeStr}] — ${unit.missiles} MRBMs remaining`);
       } else {
         showMsg(`Selected ${unit.type.toUpperCase()} — ${unit.missiles} missiles remaining`);
       }
@@ -361,7 +399,9 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
               {state.defcon}
             </div>
             <div id="defcon-timer">
-              {state.defcon > 1 && state.defconTimer > 0
+              {state.victoryCountdown > 0
+                ? `VICTORY IN: ${Math.ceil(state.victoryCountdown)}s`
+                : state.defcon > 1 && state.defconTimer > 0
                 ? `AUTO: ${Math.ceil(state.defconTimer)}s`
                 : state.defcon === 1 ? 'WAR' : ''}
             </div>
@@ -400,9 +440,9 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
           <div id="unit-panel">
             <div className="panel-title">UNITS</div>
             <div id="unit-list">
-              {(['silo', 'radar', 'airbase', 'submarine', 'battleship', 'carrier', 'bomber'] as UnitType[]).map(type => {
+              {(['silo', 'radar', 'airbase', 'submarine', 'battleship', 'carrier', 'bomber', 'fighter'] as UnitType[]).map(type => {
                 const units = state.playerUnits.filter(u => u.type === type);
-                if (units.length === 0 && (type === 'bomber' || type === 'fleet')) return null;
+                if (units.length === 0 && (type === 'bomber' || type === 'fighter' || type === 'fleet')) return null;
                 const cfg = UNIT_CONFIGS[type];
                 const totalMissiles = units.reduce((s, u) => s + u.missiles, 0);
                 const alive = units.filter(u => u.state !== 'destroyed').length;
@@ -429,8 +469,8 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
                       <span className="unit-name">{cfg.label}</span>
                       <span className="unit-count">{alive}/{units.length}{totalMissiles > 0 ? ` • 🚀${totalMissiles}` : ''}</span>
                     </div>
-                    {/* Silo mode toggle */}
-                    {type === 'silo' && units.length > 0 && state.defcon <= 1 && (
+                    {/* Silo mode toggle — available from DEFCON 3+ */}
+                    {type === 'silo' && units.length > 0 && state.defcon <= 3 && (
                       <div className="silo-mode-controls">
                         {units.filter(u => u.state !== 'destroyed').map((silo, i) => (
                           <div
@@ -449,18 +489,33 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
                     {/* Airbase/Carrier launch controls */}
                     {(type === 'airbase' || type === 'carrier') && units.length > 0 && state.defcon <= 3 && (
                       <div className="silo-mode-controls">
-                        {units.filter(u => u.state !== 'destroyed').map((base, i) => (
-                          <div
-                            key={base.id}
-                            className={`silo-mode-btn mode-launch${base.id === state.selectedUnit ? ' active' : ''}`}
-                            onClick={() => {
-                              gameRef.current?.launchBomberFrom(base.id);
-                              showMsg(`BOMBER LAUNCHED from ${cfg.label} ${i+1}`);
-                            }}
-                          >
-                            {type === 'airbase' ? 'A' : 'C'}{i+1}: LAUNCH BOMBER ({(base.bombersLaunched ?? 0)}/3)
-                          </div>
-                        ))}
+                        {units.filter(u => u.state !== 'destroyed').map((base, i) => {
+                          const maxB = type === 'airbase' ? 5 : 2;
+                          const maxF = 5;
+                          const prefix = type === 'airbase' ? 'A' : 'C';
+                          return (
+                            <div key={base.id} style={{ display: 'flex', gap: '2px', flexDirection: 'column' }}>
+                              <div
+                                className={`silo-mode-btn mode-launch${base.id === state.selectedUnit ? ' active' : ''}`}
+                                onClick={() => {
+                                  gameRef.current?.launchBomberFrom(base.id);
+                                  showMsg(`BOMBER LAUNCHED from ${cfg.label} ${i+1}`);
+                                }}
+                              >
+                                {prefix}{i+1}: BOMBER ({(base.bombersLaunched ?? 0)}/{maxB})
+                              </div>
+                              <div
+                                className={`silo-mode-btn mode-defense${base.id === state.selectedUnit ? ' active' : ''}`}
+                                onClick={() => {
+                                  gameRef.current?.launchFighterFrom(base.id);
+                                  showMsg(`FIGHTER LAUNCHED from ${cfg.label} ${i+1}`);
+                                }}
+                              >
+                                {prefix}{i+1}: FIGHTER ({(base.fightersLaunched ?? 0)}/{maxF})
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -505,6 +560,17 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
 
         {/* Bottom HUD */}
         <div id="hud-bottom">
+          <div id="speed-controls">
+            {[1, 5, 10, 20].map(s => (
+              <button
+                key={s}
+                className={`speed-btn${state.gameSpeed === s ? ' active' : ''}`}
+                onClick={() => { gameRef.current?.setSpeed(s); }}
+              >
+                {s}x
+              </button>
+            ))}
+          </div>
           <div id="missile-counts">
             <span>MISSILES: <span>{missileCount}</span></span>
             <span>NUKES IN AIR: <span>{nukesInAir}</span></span>
