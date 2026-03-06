@@ -1,8 +1,6 @@
 
-import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Faction, ScoringMode } from './definitions';
-import { CITIES, UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, ENEMY_LAND_ZONES, ENEMY_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones } from './definitions';
-
-const ALL_LAND_ZONES = [...PLAYER_LAND_ZONES, ...ENEMY_LAND_ZONES];
+import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Faction, ScoringMode, TerritoryId } from './definitions';
+import { UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, ENEMY_LAND_ZONES, ENEMY_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones, buildCities, setActiveZones, TERRITORIES, TERRITORY_IDS } from './definitions';
 import { uid, randFloat, geoDistance, fmtPop, lerpLatLng } from './utils';
 import { AIController } from './ai';
 import { debug } from './debug';
@@ -27,13 +25,16 @@ export class Game {
   private lastTime = 0;
   private abmCooldowns: Map<string, number> = new Map(); // unitId -> last fire time
 
-  constructor(scoringMode: ScoringMode = 'default') {
+  constructor(scoringMode: ScoringMode = 'default', playerTerritory: TerritoryId = 'north_america', enemyTerritory: TerritoryId = 'russia') {
+    // Set active zones based on territory selection
+    setActiveZones(playerTerritory, enemyTerritory);
     this.ai = new AIController();
-    this.state = this.createInitialState(scoringMode);
+    this.state = this.createInitialState(scoringMode, playerTerritory, enemyTerritory);
   }
 
-  private createInitialState(scoringMode: ScoringMode = 'default'): GameState {
-    const cities: City[] = CITIES.map(c => ({ ...c, alive: true }));
+  private createInitialState(scoringMode: ScoringMode = 'default', playerTerritory: TerritoryId = 'north_america', enemyTerritory: TerritoryId = 'russia'): GameState {
+    const cityData = buildCities(playerTerritory, enemyTerritory);
+    const cities: City[] = cityData.map(c => ({ ...c, alive: true }));
     const totalEnemyPop = cities.filter(c => c.faction === 'enemy').reduce((s, c) => s + c.population, 0);
     const totalPlayerPop = cities.filter(c => c.faction === 'player').reduce((s, c) => s + c.population, 0);
 
@@ -890,7 +891,7 @@ export class Game {
       const nextLng = unit.lng + (unit.targetLng - unit.lng) * fraction;
 
       // Prevent naval units from crossing land
-      if (isInZones(nextLat, nextLng, ALL_LAND_ZONES)) {
+      if (isInZones(nextLat, nextLng, [...PLAYER_LAND_ZONES, ...ENEMY_LAND_ZONES])) {
         // Cancel movement — unit arrived at coast
         unit.targetLat = undefined;
         unit.targetLng = undefined;

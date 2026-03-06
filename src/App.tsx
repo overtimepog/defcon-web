@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Game } from './game';
 import { GlobeRenderer } from './GlobeRenderer';
-import type { GameState, UnitType, ScoringMode } from './definitions';
-import { UNIT_CONFIGS, PLACEMENT_LIMITS } from './definitions';
+import type { GameState, UnitType, ScoringMode, TerritoryId } from './definitions';
+import { UNIT_CONFIGS, PLACEMENT_LIMITS, TERRITORIES, TERRITORY_IDS } from './definitions';
 import { fmtPop } from './utils';
 import { debug } from './debug';
 
-type Screen = 'menu' | 'how-to-play' | 'game';
+type Screen = 'menu' | 'how-to-play' | 'territory' | 'game';
 
 const DEFCON_COLORS = ['', '#ff0000', '#ff4400', '#ffaa00', '#ffff00', '#00ff41'];
 
@@ -35,12 +35,24 @@ function phaseRestrictions(phase: string): string {
 export function App() {
   const [screen, setScreen] = useState<Screen>('menu');
   const [scoringMode, setScoringMode] = useState<ScoringMode>('default');
+  const [playerTerritory, setPlayerTerritory] = useState<TerritoryId>('north_america');
+  const [enemyTerritory, setEnemyTerritory] = useState<TerritoryId>('russia');
 
   return (
     <div id="app">
-      {screen === 'menu' && <MainMenu onNewGame={() => setScreen('game')} onHowToPlay={() => setScreen('how-to-play')} scoringMode={scoringMode} onScoringMode={setScoringMode} />}
+      {screen === 'menu' && <MainMenu onNewGame={() => setScreen('territory')} onHowToPlay={() => setScreen('how-to-play')} scoringMode={scoringMode} onScoringMode={setScoringMode} />}
       {screen === 'how-to-play' && <HowToPlay onBack={() => setScreen('menu')} />}
-      {screen === 'game' && <GameScreen onMainMenu={() => setScreen('menu')} scoringMode={scoringMode} />}
+      {screen === 'territory' && (
+        <TerritorySelect
+          playerTerritory={playerTerritory}
+          enemyTerritory={enemyTerritory}
+          onPlayerTerritory={setPlayerTerritory}
+          onEnemyTerritory={setEnemyTerritory}
+          onStart={() => setScreen('game')}
+          onBack={() => setScreen('menu')}
+        />
+      )}
+      {screen === 'game' && <GameScreen onMainMenu={() => setScreen('menu')} scoringMode={scoringMode} playerTerritory={playerTerritory} enemyTerritory={enemyTerritory} />}
     </div>
   );
 }
@@ -89,6 +101,107 @@ function MainMenu({ onNewGame, onHowToPlay, scoringMode, onScoringMode }: {
         </div>
         <div className="menu-footer">
           <span>Inspired by DEFCON by Introversion Software</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Territory Selection ----
+
+function TerritorySelect({
+  playerTerritory,
+  enemyTerritory,
+  onPlayerTerritory,
+  onEnemyTerritory,
+  onStart,
+  onBack,
+}: {
+  playerTerritory: TerritoryId;
+  enemyTerritory: TerritoryId;
+  onPlayerTerritory: (t: TerritoryId) => void;
+  onEnemyTerritory: (t: TerritoryId) => void;
+  onStart: () => void;
+  onBack: () => void;
+}) {
+  const playerT = TERRITORIES[playerTerritory];
+  const enemyT = TERRITORIES[enemyTerritory];
+  const playerPop = playerT.cities.reduce((s, c) => s + c.population, 0);
+  const enemyPop = enemyT.cities.reduce((s, c) => s + c.population, 0);
+
+  return (
+    <div className="screen active">
+      <div className="menu-bg" />
+      <div className="menu-content territory-select">
+        <div className="title-block">
+          <div className="title-defcon" style={{ fontSize: '2.5rem' }}>SELECT TERRITORIES</div>
+          <div className="title-sub">Choose your battlefield</div>
+        </div>
+
+        <div className="territory-columns">
+          <div className="territory-column">
+            <div className="territory-column-title" style={{ color: 'var(--player)' }}>YOUR TERRITORY</div>
+            {TERRITORY_IDS.map(id => {
+              const t = TERRITORIES[id];
+              const isSelected = id === playerTerritory;
+              const isEnemy = id === enemyTerritory;
+              const pop = t.cities.reduce((s, c) => s + c.population, 0);
+              return (
+                <div
+                  key={id}
+                  className={`territory-opt${isSelected ? ' active player' : ''}${isEnemy ? ' taken' : ''}`}
+                  style={isSelected ? { borderColor: t.color, boxShadow: `0 0 10px ${t.color}44` } : undefined}
+                  onClick={() => {
+                    if (!isEnemy) onPlayerTerritory(id);
+                  }}
+                >
+                  <div className="territory-name">{t.name}</div>
+                  <div className="territory-info">{t.cities.length} cities • {fmtPop(pop)} pop</div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="territory-vs">
+            <div className="vs-label">VS</div>
+            <div className="vs-matchup">
+              <span style={{ color: playerT.color }}>{playerT.name}</span>
+              <span style={{ color: 'var(--yellow)' }}> vs </span>
+              <span style={{ color: enemyT.color }}>{enemyT.name}</span>
+            </div>
+            <div className="vs-pop">
+              <div>Your pop: {fmtPop(playerPop)}</div>
+              <div>Enemy pop: {fmtPop(enemyPop)}</div>
+            </div>
+          </div>
+
+          <div className="territory-column">
+            <div className="territory-column-title" style={{ color: 'var(--enemy)' }}>ENEMY TERRITORY</div>
+            {TERRITORY_IDS.map(id => {
+              const t = TERRITORIES[id];
+              const isSelected = id === enemyTerritory;
+              const isPlayer = id === playerTerritory;
+              const pop = t.cities.reduce((s, c) => s + c.population, 0);
+              return (
+                <div
+                  key={id}
+                  className={`territory-opt${isSelected ? ' active enemy' : ''}${isPlayer ? ' taken' : ''}`}
+                  style={isSelected ? { borderColor: t.color, boxShadow: `0 0 10px ${t.color}44` } : undefined}
+                  onClick={() => {
+                    if (!isPlayer) onEnemyTerritory(id);
+                  }}
+                >
+                  <div className="territory-name">{t.name}</div>
+                  <div className="territory-info">{t.cities.length} cities • {fmtPop(pop)} pop</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="menu-buttons">
+          <button className="menu-btn" onClick={onStart}>START GAME</button>
+          <button className="menu-btn" onClick={onBack}>BACK</button>
         </div>
       </div>
     </div>
@@ -149,7 +262,7 @@ interface MessageState {
   visible: boolean;
 }
 
-function GameScreen({ onMainMenu, scoringMode }: { onMainMenu: () => void; scoringMode: ScoringMode }) {
+function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }: { onMainMenu: () => void; scoringMode: ScoringMode; playerTerritory: TerritoryId; enemyTerritory: TerritoryId }) {
   const gameRef = useRef<Game | null>(null);
   const animRef = useRef<number>(0);
   const msgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -174,7 +287,7 @@ function GameScreen({ onMainMenu, scoringMode }: { onMainMenu: () => void; scori
 
   // Initialize game + loop
   useEffect(() => {
-    const game = new Game(scoringMode);
+    const game = new Game(scoringMode, playerTerritory, enemyTerritory);
     gameRef.current = game;
     (window as any).__game = game;
     endgameShownRef.current = false;
@@ -215,7 +328,7 @@ function GameScreen({ onMainMenu, scoringMode }: { onMainMenu: () => void; scori
     return () => {
       cancelAnimationFrame(animRef.current);
     };
-  }, [showMsg, scoringMode]);
+  }, [showMsg, scoringMode, playerTerritory, enemyTerritory]);
 
   // Keyboard handler
   useEffect(() => {
@@ -391,12 +504,12 @@ function GameScreen({ onMainMenu, scoringMode }: { onMainMenu: () => void; scori
   const handlePlayAgain = useCallback(() => {
     setShowEndgame(false);
     endgameShownRef.current = false;
-    const game = new Game(scoringMode);
+    const game = new Game(scoringMode, playerTerritory, enemyTerritory);
     gameRef.current = game;
     (window as any).__game = game;
     setCurrentPlacement(null);
     showMsg('DEFCON 5 — Select a unit type from PLACE UNIT panel, then click the globe.', 6000);
-  }, [showMsg, scoringMode]);
+  }, [showMsg, scoringMode, playerTerritory, enemyTerritory]);
 
   if (!state) return null;
 

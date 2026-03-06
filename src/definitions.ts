@@ -124,53 +124,193 @@ export interface GameState {
   scoringMode: ScoringMode;
 }
 
-// City data — expanded to match real DEFCON density
-export const CITIES: Omit<City, 'alive'>[] = [
-  // Player (West) - NATO: North America
-  { id: 'nyc',     name: 'New York',       faction: 'player', lat: 40.71, lng: -74.00, population: 8.3 },
-  { id: 'la',      name: 'Los Angeles',    faction: 'player', lat: 34.05, lng: -118.24, population: 4.0 },
-  { id: 'chi',     name: 'Chicago',        faction: 'player', lat: 41.88, lng: -87.63, population: 2.7 },
-  { id: 'hou',     name: 'Houston',        faction: 'player', lat: 29.76, lng: -95.37, population: 2.3 },
-  { id: 'tor',     name: 'Toronto',        faction: 'player', lat: 43.65, lng: -79.38, population: 2.9 },
-  { id: 'wdc',     name: 'Washington DC',  faction: 'player', lat: 38.91, lng: -77.04, population: 5.3 },
-  { id: 'sf',      name: 'San Francisco',  faction: 'player', lat: 37.77, lng: -122.42, population: 0.9 },
-  { id: 'sea',     name: 'Seattle',        faction: 'player', lat: 47.61, lng: -122.33, population: 0.7 },
-  { id: 'mia',     name: 'Miami',          faction: 'player', lat: 25.76, lng: -80.19, population: 0.5 },
-  { id: 'mtl',     name: 'Montreal',       faction: 'player', lat: 45.50, lng: -73.57, population: 1.8 },
-  // Player: Europe
-  { id: 'lon',     name: 'London',         faction: 'player', lat: 51.51, lng: -0.13,  population: 8.9 },
-  { id: 'par',     name: 'Paris',          faction: 'player', lat: 48.85, lng: 2.35,   population: 2.1 },
-  { id: 'ber',     name: 'Berlin',         faction: 'player', lat: 52.52, lng: 13.41,  population: 3.6 },
-  { id: 'mad',     name: 'Madrid',         faction: 'player', lat: 40.42, lng: -3.70,  population: 3.3 },
-  { id: 'rom',     name: 'Rome',           faction: 'player', lat: 41.90, lng: 12.50,  population: 2.9 },
-  { id: 'ams',     name: 'Amsterdam',      faction: 'player', lat: 52.37, lng: 4.90,   population: 0.9 },
-  { id: 'sto',     name: 'Stockholm',      faction: 'player', lat: 59.33, lng: 18.07,  population: 1.0 },
-  { id: 'war',     name: 'Warsaw',         faction: 'player', lat: 52.23, lng: 21.01,  population: 1.8 },
-  // Player: Other
-  { id: 'syd',     name: 'Sydney',         faction: 'player', lat: -33.87, lng: 151.21, population: 5.3 },
-  { id: 'sao',     name: 'Sao Paulo',      faction: 'player', lat: -23.55, lng: -46.63, population: 12.3 },
-  // Enemy (East) - Soviet/Russia + Asia
-  { id: 'mos',     name: 'Moscow',         faction: 'enemy', lat: 55.75, lng: 37.62,  population: 12.5 },
-  { id: 'len',     name: 'St Petersburg',  faction: 'enemy', lat: 59.94, lng: 30.32,  population: 5.1 },
-  { id: 'kiv',     name: 'Kiev',           faction: 'enemy', lat: 50.45, lng: 30.52,  population: 2.9 },
-  { id: 'bak',     name: 'Baku',           faction: 'enemy', lat: 40.41, lng: 49.87,  population: 2.3 },
-  { id: 'mns',     name: 'Minsk',          faction: 'enemy', lat: 53.90, lng: 27.57,  population: 2.0 },
-  { id: 'nov',     name: 'Novosibirsk',    faction: 'enemy', lat: 54.99, lng: 82.90,  population: 1.6 },
-  { id: 'vlv',     name: 'Vladivostok',    faction: 'enemy', lat: 43.11, lng: 131.87, population: 0.6 },
-  { id: 'kha',     name: 'Kharkov',        faction: 'enemy', lat: 49.99, lng: 36.23,  population: 1.4 },
-  { id: 'eka',     name: 'Yekaterinburg',  faction: 'enemy', lat: 56.84, lng: 60.60,  population: 1.5 },
-  { id: 'sam',     name: 'Samara',         faction: 'enemy', lat: 53.19, lng: 50.10,  population: 1.2 },
-  { id: 'omsk',    name: 'Omsk',           faction: 'enemy', lat: 54.99, lng: 73.37,  population: 1.2 },
-  { id: 'kaz',     name: 'Kazan',          faction: 'enemy', lat: 55.80, lng: 49.11,  population: 1.3 },
-  { id: 'nng',     name: 'Nizhny Novgorod',faction: 'enemy', lat: 56.33, lng: 44.00,  population: 1.3 },
-  { id: 'vol',     name: 'Volgograd',      faction: 'enemy', lat: 48.71, lng: 44.51,  population: 1.0 },
-  { id: 'tbi',     name: 'Tbilisi',        faction: 'enemy', lat: 41.72, lng: 44.79,  population: 1.1 },
-  { id: 'krk',     name: 'Krasnoyarsk',    faction: 'enemy', lat: 56.01, lng: 92.87,  population: 1.1 },
-  { id: 'irk',     name: 'Irkutsk',        faction: 'enemy', lat: 52.29, lng: 104.30, population: 0.6 },
-  { id: 'khb',     name: 'Khabarovsk',     faction: 'enemy', lat: 48.48, lng: 135.07, population: 0.6 },
-  { id: 'mur',     name: 'Murmansk',       faction: 'enemy', lat: 68.97, lng: 33.08,  population: 0.3 },
-  { id: 'tsh',     name: 'Tashkent',       faction: 'enemy', lat: 41.30, lng: 69.28,  population: 2.5 },
-];
+// Territory system — matches real DEFCON's 6 playable regions
+export type TerritoryId = 'north_america' | 'south_america' | 'europe' | 'russia' | 'africa' | 'south_asia';
+
+export interface Territory {
+  id: TerritoryId;
+  name: string;
+  color: string;
+  focusLat: number;
+  focusLng: number;
+  landZones: TerritoryZone[];
+  navalZones: TerritoryZone[];
+  cities: Omit<City, 'alive' | 'faction'>[];
+}
+
+export const TERRITORIES: Record<TerritoryId, Territory> = {
+  north_america: {
+    id: 'north_america',
+    name: 'NORTH AMERICA',
+    color: '#00A2FF',
+    focusLat: 40, focusLng: -100,
+    landZones: [
+      { name: 'North America', minLat: 25, maxLat: 72, minLng: -170, maxLng: -50 },
+    ],
+    navalZones: [
+      { name: 'N. Atlantic', minLat: 10, maxLat: 70, minLng: -80, maxLng: -10 },
+      { name: 'E. Pacific', minLat: 10, maxLat: 65, minLng: -170, maxLng: -100 },
+      { name: 'Gulf of Mexico', minLat: 18, maxLat: 30, minLng: -98, maxLng: -80 },
+    ],
+    cities: [
+      { id: 'nyc', name: 'New York', lat: 40.71, lng: -74.00, population: 8.3 },
+      { id: 'la', name: 'Los Angeles', lat: 34.05, lng: -118.24, population: 4.0 },
+      { id: 'chi', name: 'Chicago', lat: 41.88, lng: -87.63, population: 2.7 },
+      { id: 'hou', name: 'Houston', lat: 29.76, lng: -95.37, population: 2.3 },
+      { id: 'tor', name: 'Toronto', lat: 43.65, lng: -79.38, population: 2.9 },
+      { id: 'wdc', name: 'Washington DC', lat: 38.91, lng: -77.04, population: 5.3 },
+      { id: 'sf', name: 'San Francisco', lat: 37.77, lng: -122.42, population: 0.9 },
+      { id: 'sea', name: 'Seattle', lat: 47.61, lng: -122.33, population: 0.7 },
+      { id: 'mia', name: 'Miami', lat: 25.76, lng: -80.19, population: 0.5 },
+      { id: 'mtl', name: 'Montreal', lat: 45.50, lng: -73.57, population: 1.8 },
+    ],
+  },
+  south_america: {
+    id: 'south_america',
+    name: 'SOUTH AMERICA',
+    color: '#44DD44',
+    focusLat: -15, focusLng: -55,
+    landZones: [
+      { name: 'South America', minLat: -56, maxLat: 15, minLng: -82, maxLng: -34 },
+    ],
+    navalZones: [
+      { name: 'S. Atlantic', minLat: -60, maxLat: 10, minLng: -70, maxLng: 0 },
+      { name: 'S. Pacific', minLat: -50, maxLat: 10, minLng: -120, maxLng: -70 },
+      { name: 'Caribbean', minLat: 10, maxLat: 25, minLng: -85, maxLng: -60 },
+    ],
+    cities: [
+      { id: 'sao', name: 'Sao Paulo', lat: -23.55, lng: -46.63, population: 12.3 },
+      { id: 'bue', name: 'Buenos Aires', lat: -34.60, lng: -58.38, population: 3.1 },
+      { id: 'rio', name: 'Rio de Janeiro', lat: -22.91, lng: -43.17, population: 6.7 },
+      { id: 'bog', name: 'Bogota', lat: 4.71, lng: -74.07, population: 7.4 },
+      { id: 'lim', name: 'Lima', lat: -12.05, lng: -77.04, population: 9.7 },
+      { id: 'stg', name: 'Santiago', lat: -33.45, lng: -70.67, population: 5.6 },
+      { id: 'car', name: 'Caracas', lat: 10.49, lng: -66.88, population: 2.1 },
+      { id: 'bra', name: 'Brasilia', lat: -15.79, lng: -47.88, population: 3.0 },
+    ],
+  },
+  europe: {
+    id: 'europe',
+    name: 'EUROPE',
+    color: '#FFAA00',
+    focusLat: 48, focusLng: 10,
+    landZones: [
+      { name: 'Europe', minLat: 35, maxLat: 71, minLng: -15, maxLng: 40 },
+    ],
+    navalZones: [
+      { name: 'N. Atlantic', minLat: 45, maxLat: 70, minLng: -30, maxLng: -5 },
+      { name: 'Mediterranean', minLat: 30, maxLat: 46, minLng: -6, maxLng: 36 },
+      { name: 'North Sea', minLat: 50, maxLat: 62, minLng: -5, maxLng: 10 },
+    ],
+    cities: [
+      { id: 'lon', name: 'London', lat: 51.51, lng: -0.13, population: 8.9 },
+      { id: 'par', name: 'Paris', lat: 48.85, lng: 2.35, population: 2.1 },
+      { id: 'ber', name: 'Berlin', lat: 52.52, lng: 13.41, population: 3.6 },
+      { id: 'mad', name: 'Madrid', lat: 40.42, lng: -3.70, population: 3.3 },
+      { id: 'rom', name: 'Rome', lat: 41.90, lng: 12.50, population: 2.9 },
+      { id: 'ams', name: 'Amsterdam', lat: 52.37, lng: 4.90, population: 0.9 },
+      { id: 'sto', name: 'Stockholm', lat: 59.33, lng: 18.07, population: 1.0 },
+      { id: 'war', name: 'Warsaw', lat: 52.23, lng: 21.01, population: 1.8 },
+      { id: 'lis', name: 'Lisbon', lat: 38.72, lng: -9.14, population: 0.5 },
+      { id: 'ath', name: 'Athens', lat: 37.98, lng: 23.73, population: 3.2 },
+    ],
+  },
+  russia: {
+    id: 'russia',
+    name: 'RUSSIA',
+    color: '#FF5555',
+    focusLat: 55, focusLng: 60,
+    landZones: [
+      { name: 'Russia', minLat: 40, maxLat: 80, minLng: 25, maxLng: 180 },
+    ],
+    navalZones: [
+      { name: 'Barents Sea', minLat: 65, maxLat: 80, minLng: 15, maxLng: 60 },
+      { name: 'Sea of Japan', minLat: 35, maxLat: 52, minLng: 128, maxLng: 145 },
+      { name: 'Black Sea', minLat: 41, maxLat: 47, minLng: 27, maxLng: 42 },
+      { name: 'W. Pacific', minLat: 25, maxLat: 50, minLng: 140, maxLng: 170 },
+    ],
+    cities: [
+      { id: 'mos', name: 'Moscow', lat: 55.75, lng: 37.62, population: 12.5 },
+      { id: 'len', name: 'St Petersburg', lat: 59.94, lng: 30.32, population: 5.1 },
+      { id: 'kiv', name: 'Kiev', lat: 50.45, lng: 30.52, population: 2.9 },
+      { id: 'mns', name: 'Minsk', lat: 53.90, lng: 27.57, population: 2.0 },
+      { id: 'nov', name: 'Novosibirsk', lat: 54.99, lng: 82.90, population: 1.6 },
+      { id: 'vlv', name: 'Vladivostok', lat: 43.11, lng: 131.87, population: 0.6 },
+      { id: 'eka', name: 'Yekaterinburg', lat: 56.84, lng: 60.60, population: 1.5 },
+      { id: 'sam', name: 'Samara', lat: 53.19, lng: 50.10, population: 1.2 },
+      { id: 'kaz', name: 'Kazan', lat: 55.80, lng: 49.11, population: 1.3 },
+      { id: 'vol', name: 'Volgograd', lat: 48.71, lng: 44.51, population: 1.0 },
+    ],
+  },
+  africa: {
+    id: 'africa',
+    name: 'AFRICA',
+    color: '#DD44DD',
+    focusLat: 5, focusLng: 20,
+    landZones: [
+      { name: 'Africa', minLat: -35, maxLat: 37, minLng: -18, maxLng: 52 },
+    ],
+    navalZones: [
+      { name: 'W. Africa Coast', minLat: -10, maxLat: 20, minLng: -25, maxLng: -5 },
+      { name: 'E. Africa Coast', minLat: -30, maxLat: 15, minLng: 40, maxLng: 65 },
+      { name: 'S. Atlantic', minLat: -40, maxLat: -10, minLng: -10, maxLng: 20 },
+    ],
+    cities: [
+      { id: 'cai', name: 'Cairo', lat: 30.04, lng: 31.24, population: 9.5 },
+      { id: 'lag', name: 'Lagos', lat: 6.52, lng: 3.38, population: 14.4 },
+      { id: 'jhb', name: 'Johannesburg', lat: -26.20, lng: 28.04, population: 5.6 },
+      { id: 'nai', name: 'Nairobi', lat: -1.29, lng: 36.82, population: 4.4 },
+      { id: 'cas', name: 'Casablanca', lat: 33.57, lng: -7.59, population: 3.7 },
+      { id: 'add', name: 'Addis Ababa', lat: 9.02, lng: 38.75, population: 3.4 },
+      { id: 'kin', name: 'Kinshasa', lat: -4.32, lng: 15.31, population: 11.9 },
+      { id: 'cpt', name: 'Cape Town', lat: -33.93, lng: 18.42, population: 4.0 },
+    ],
+  },
+  south_asia: {
+    id: 'south_asia',
+    name: 'SOUTH ASIA',
+    color: '#44DDDD',
+    focusLat: 25, focusLng: 105,
+    landZones: [
+      { name: 'South Asia', minLat: -10, maxLat: 55, minLng: 60, maxLng: 150 },
+    ],
+    navalZones: [
+      { name: 'Indian Ocean', minLat: -20, maxLat: 20, minLng: 55, maxLng: 100 },
+      { name: 'South China Sea', minLat: 0, maxLat: 25, minLng: 100, maxLng: 125 },
+      { name: 'W. Pacific', minLat: 10, maxLat: 45, minLng: 125, maxLng: 155 },
+    ],
+    cities: [
+      { id: 'bei', name: 'Beijing', lat: 39.90, lng: 116.40, population: 21.5 },
+      { id: 'tok', name: 'Tokyo', lat: 35.68, lng: 139.69, population: 13.9 },
+      { id: 'mum', name: 'Mumbai', lat: 19.08, lng: 72.88, population: 12.5 },
+      { id: 'sha', name: 'Shanghai', lat: 31.23, lng: 121.47, population: 24.3 },
+      { id: 'del', name: 'Delhi', lat: 28.61, lng: 77.21, population: 16.8 },
+      { id: 'jkt', name: 'Jakarta', lat: -6.21, lng: 106.85, population: 10.6 },
+      { id: 'bkk', name: 'Bangkok', lat: 13.76, lng: 100.50, population: 5.7 },
+      { id: 'sel', name: 'Seoul', lat: 37.57, lng: 126.98, population: 9.8 },
+      { id: 'mnl', name: 'Manila', lat: 14.60, lng: 120.98, population: 1.8 },
+      { id: 'hkg', name: 'Hong Kong', lat: 22.32, lng: 114.17, population: 7.5 },
+    ],
+  },
+};
+
+export const TERRITORY_IDS: TerritoryId[] = ['north_america', 'south_america', 'europe', 'russia', 'africa', 'south_asia'];
+
+/** Build cities array from player + enemy territories */
+export function buildCities(playerTerritory: TerritoryId, enemyTerritory: TerritoryId): Omit<City, 'alive'>[] {
+  const pCities = TERRITORIES[playerTerritory].cities.map(c => ({ ...c, faction: 'player' as Faction }));
+  const eCities = TERRITORIES[enemyTerritory].cities.map(c => ({ ...c, faction: 'enemy' as Faction }));
+  return [...pCities, ...eCities];
+}
+
+/** Get land/naval zones for a territory */
+export function getZonesForTerritory(territoryId: TerritoryId) {
+  const t = TERRITORIES[territoryId];
+  return { landZones: t.landZones, navalZones: t.navalZones };
+}
+
+// Legacy compat — kept for reference but game now uses territory-based zones
+export const CITIES: Omit<City, 'alive'>[] = buildCities('north_america', 'russia');
 
 export const UNIT_CONFIGS: Record<UnitType, { missiles: number; icon: string; label: string; color: string; maxFighters?: number; maxBombers?: number }> = {
   silo:       { missiles: 10, icon: '🔴', label: 'SILO',       color: '#ff4444' },
@@ -196,8 +336,7 @@ export const PLACEMENT_LIMITS: Record<UnitType, number> = {
   carrier:    2,
 };
 
-// Territory placement zones — player (NATO) controls NA + Europe + S.America
-// Enemy (Soviet) controls Russia/USSR + Asia + Africa
+// Territory placement zones
 export interface TerritoryZone {
   name: string;
   minLat: number;
@@ -206,65 +345,24 @@ export interface TerritoryZone {
   maxLng: number;
 }
 
-export const PLAYER_LAND_ZONES: TerritoryZone[] = [
-  // North America (continental US + Canada)
-  { name: 'North America', minLat: 25, maxLat: 72, minLng: -170, maxLng: -50 },
-  // Europe (Western Europe)
-  { name: 'Europe', minLat: 35, maxLat: 71, minLng: -15, maxLng: 40 },
-  // South America
-  { name: 'South America', minLat: -56, maxLat: 15, minLng: -82, maxLng: -34 },
-  // Australia / Oceania (Sydney is a player city)
-  { name: 'Oceania', minLat: -47, maxLat: -10, minLng: 110, maxLng: 180 },
-];
-
-export const PLAYER_NAVAL_ZONES: TerritoryZone[] = [
-  // North Atlantic
-  { name: 'N. Atlantic', minLat: 10, maxLat: 70, minLng: -80, maxLng: -10 },
-  // South Atlantic
-  { name: 'S. Atlantic', minLat: -60, maxLat: 10, minLng: -70, maxLng: 0 },
-  // North Pacific (eastern)
-  { name: 'E. Pacific', minLat: 10, maxLat: 65, minLng: -170, maxLng: -100 },
-  // South Pacific
-  { name: 'S. Pacific', minLat: -50, maxLat: 10, minLng: -180, maxLng: -80 },
-  // Mediterranean
-  { name: 'Mediterranean', minLat: 30, maxLat: 46, minLng: -6, maxLng: 36 },
-  // Indian Ocean (western)
-  { name: 'W. Indian', minLat: -40, maxLat: 10, minLng: 40, maxLng: 100 },
-  // Oceania waters
-  { name: 'Oceania Waters', minLat: -50, maxLat: 0, minLng: 100, maxLng: 180 },
-];
-
-export const ENEMY_LAND_ZONES: TerritoryZone[] = [
-  // Russia/USSR
-  { name: 'Russia', minLat: 40, maxLat: 80, minLng: 25, maxLng: 180 },
-  // Asia (South/Southeast)
-  { name: 'Asia', minLat: -10, maxLat: 55, minLng: 60, maxLng: 150 },
-  // Africa
-  { name: 'Africa', minLat: -35, maxLat: 37, minLng: -18, maxLng: 52 },
-];
-
 export const LAND_UNIT_TYPES: UnitType[] = ['silo', 'radar', 'airbase'];
 export const NAVAL_UNIT_TYPES: UnitType[] = ['submarine', 'battleship', 'carrier', 'fleet'];
 
-// Enemy naval zones — ocean areas where AI places ships
-export const ENEMY_NAVAL_ZONES: TerritoryZone[] = [
-  // North Atlantic (near Europe)
-  { name: 'NE Atlantic', minLat: 45, maxLat: 65, minLng: -20, maxLng: 0 },
-  // Arctic / Barents Sea
-  { name: 'Barents Sea', minLat: 65, maxLat: 75, minLng: 15, maxLng: 45 },
-  // Norwegian Sea
-  { name: 'Norwegian Sea', minLat: 60, maxLat: 70, minLng: -5, maxLng: 15 },
-  // Mediterranean (eastern)
-  { name: 'E. Mediterranean', minLat: 32, maxLat: 40, minLng: 20, maxLng: 36 },
-  // North Pacific (western)
-  { name: 'W. Pacific', minLat: 25, maxLat: 50, minLng: 130, maxLng: 165 },
-  // Sea of Japan
-  { name: 'Sea of Japan', minLat: 35, maxLat: 50, minLng: 128, maxLng: 140 },
-  // Indian Ocean
-  { name: 'Indian Ocean', minLat: -10, maxLat: 20, minLng: 55, maxLng: 90 },
-  // South China Sea
-  { name: 'South China Sea', minLat: 5, maxLat: 22, minLng: 105, maxLng: 120 },
-];
+// Legacy zone exports — used by game.ts/ai.ts, dynamically set based on territory selection
+export let PLAYER_LAND_ZONES: TerritoryZone[] = TERRITORIES.north_america.landZones;
+export let PLAYER_NAVAL_ZONES: TerritoryZone[] = TERRITORIES.north_america.navalZones;
+export let ENEMY_LAND_ZONES: TerritoryZone[] = TERRITORIES.russia.landZones;
+export let ENEMY_NAVAL_ZONES: TerritoryZone[] = TERRITORIES.russia.navalZones;
+
+/** Update the active zones based on territory selection */
+export function setActiveZones(playerTerritory: TerritoryId, enemyTerritory: TerritoryId): void {
+  const pT = TERRITORIES[playerTerritory];
+  const eT = TERRITORIES[enemyTerritory];
+  PLAYER_LAND_ZONES = pT.landZones;
+  PLAYER_NAVAL_ZONES = pT.navalZones;
+  ENEMY_LAND_ZONES = eT.landZones;
+  ENEMY_NAVAL_ZONES = eT.navalZones;
+}
 
 /** Check if a lat/lng is within any of the given zones */
 export function isInZones(lat: number, lng: number, zones: TerritoryZone[]): boolean {

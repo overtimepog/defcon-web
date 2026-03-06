@@ -158,6 +158,99 @@ body {
   line-height: 1.3;
 }
 
+/* Territory Selection */
+.territory-select {
+  max-width: 900px;
+}
+.territory-columns {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 24px;
+  align-items: flex-start;
+}
+.territory-column {
+  flex: 1;
+}
+.territory-column-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.territory-vs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 12px;
+  min-width: 140px;
+}
+.vs-label {
+  font-family: 'Orbitron', monospace;
+  font-size: 28px;
+  font-weight: 900;
+  color: var(--yellow);
+  text-shadow: 0 0 15px rgba(255,204,0,0.4);
+  margin-bottom: 12px;
+}
+.vs-matchup {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  text-align: center;
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+.vs-pop {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  color: var(--green-dim);
+  text-align: center;
+  line-height: 1.6;
+}
+.territory-opt {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  background: rgba(0,20,5,0.6);
+  cursor: pointer;
+  margin-bottom: 4px;
+  transition: all 0.2s;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.territory-opt:hover {
+  border-color: var(--green);
+  background: rgba(0,40,10,0.6);
+}
+.territory-opt.active.player {
+  border-color: var(--player);
+  background: rgba(0,80,160,0.2);
+}
+.territory-opt.active.enemy {
+  border-color: var(--enemy);
+  background: rgba(160,20,20,0.2);
+}
+.territory-opt.taken {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.territory-name {
+  font-family: 'Orbitron', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.territory-opt.active .territory-name {
+  text-shadow: 0 0 8px currentColor;
+}
+.territory-info {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 9px;
+  color: var(--green-dim);
+}
+
 .menu-buttons {
   display: flex;
   flex-direction: column;
