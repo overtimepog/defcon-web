@@ -475,19 +475,28 @@ function GlobeRendererInner({
         htmlElement={createUnitElement}
         htmlTransitionDuration={0}
 
-        // Labels layer — cities (forward clicks to globe handler)
+        // Labels layer — cities as diamonds with population-scaled size
         labelsData={cities}
         labelLat="lat"
         labelLng="lng"
-        labelText="name"
-        labelSize={(d: any) => d.alive ? 0.6 : 0.3}
-        labelDotRadius={(d: any) => d.alive ? 0.3 : 0.15}
+        labelText={(d: any) => d.alive ? d.name : `${d.name} ✝`}
+        labelSize={(d: any) => {
+          if (!d.alive) return 0.25;
+          // Scale with population: 0.3M → 0.35, 12M → 1.0
+          return 0.35 + Math.min(d.population / 15, 0.65);
+        }}
+        labelDotRadius={(d: any) => {
+          if (!d.alive) return 0.1;
+          // Diamond size scales with population
+          return 0.15 + Math.min(d.population / 10, 0.5);
+        }}
         labelColor={(d: any) => {
           if (!d.alive) return 'rgba(80,40,40,0.5)';
           return d.faction === 'player' ? 'rgba(0,162,255,0.9)' : 'rgba(255,85,85,0.9)';
         }}
         labelResolution={2}
         labelAltitude={0.01}
+        labelDotOrientation={() => 'top' as any}
         onLabelClick={handleLabelClick}
         onLabelRightClick={handleLabelRightClick}
 

@@ -124,26 +124,52 @@ export interface GameState {
   scoringMode: ScoringMode;
 }
 
-// City data
+// City data — expanded to match real DEFCON density
 export const CITIES: Omit<City, 'alive'>[] = [
-  // Player (West) - NATO
-  { id: 'nyc',     name: 'New York',      faction: 'player', lat: 40.71, lng: -74.00, population: 8.3 },
-  { id: 'la',      name: 'Los Angeles',   faction: 'player', lat: 34.05, lng: -118.24, population: 4.0 },
-  { id: 'chi',     name: 'Chicago',       faction: 'player', lat: 41.88, lng: -87.63, population: 2.7 },
-  { id: 'lon',     name: 'London',        faction: 'player', lat: 51.51, lng: -0.13,  population: 8.9 },
-  { id: 'par',     name: 'Paris',         faction: 'player', lat: 48.85, lng: 2.35,   population: 2.1 },
-  { id: 'ber',     name: 'Berlin',        faction: 'player', lat: 52.52, lng: 13.41,  population: 3.6 },
-  { id: 'tor',     name: 'Toronto',       faction: 'player', lat: 43.65, lng: -79.38, population: 2.9 },
-  { id: 'syd',     name: 'Sydney',        faction: 'player', lat: -33.87, lng: 151.21, population: 5.3 },
-  // Enemy (East) - Soviet
-  { id: 'mos',     name: 'Moscow',        faction: 'enemy', lat: 55.75, lng: 37.62,  population: 12.5 },
-  { id: 'len',     name: 'Leningrad',     faction: 'enemy', lat: 59.94, lng: 30.32,  population: 5.1 },
-  { id: 'kiv',     name: 'Kiev',          faction: 'enemy', lat: 50.45, lng: 30.52,  population: 2.9 },
-  { id: 'bak',     name: 'Baku',          faction: 'enemy', lat: 40.41, lng: 49.87,  population: 2.3 },
-  { id: 'mns',     name: 'Minsk',         faction: 'enemy', lat: 53.90, lng: 27.57,  population: 2.0 },
-  { id: 'nov',     name: 'Novosibirsk',   faction: 'enemy', lat: 54.99, lng: 82.90,  population: 1.6 },
-  { id: 'vlv',     name: 'Vladivostok',   faction: 'enemy', lat: 43.11, lng: 131.87, population: 0.6 },
-  { id: 'kha',     name: 'Kharkov',       faction: 'enemy', lat: 49.99, lng: 36.23,  population: 1.4 },
+  // Player (West) - NATO: North America
+  { id: 'nyc',     name: 'New York',       faction: 'player', lat: 40.71, lng: -74.00, population: 8.3 },
+  { id: 'la',      name: 'Los Angeles',    faction: 'player', lat: 34.05, lng: -118.24, population: 4.0 },
+  { id: 'chi',     name: 'Chicago',        faction: 'player', lat: 41.88, lng: -87.63, population: 2.7 },
+  { id: 'hou',     name: 'Houston',        faction: 'player', lat: 29.76, lng: -95.37, population: 2.3 },
+  { id: 'tor',     name: 'Toronto',        faction: 'player', lat: 43.65, lng: -79.38, population: 2.9 },
+  { id: 'wdc',     name: 'Washington DC',  faction: 'player', lat: 38.91, lng: -77.04, population: 5.3 },
+  { id: 'sf',      name: 'San Francisco',  faction: 'player', lat: 37.77, lng: -122.42, population: 0.9 },
+  { id: 'sea',     name: 'Seattle',        faction: 'player', lat: 47.61, lng: -122.33, population: 0.7 },
+  { id: 'mia',     name: 'Miami',          faction: 'player', lat: 25.76, lng: -80.19, population: 0.5 },
+  { id: 'mtl',     name: 'Montreal',       faction: 'player', lat: 45.50, lng: -73.57, population: 1.8 },
+  // Player: Europe
+  { id: 'lon',     name: 'London',         faction: 'player', lat: 51.51, lng: -0.13,  population: 8.9 },
+  { id: 'par',     name: 'Paris',          faction: 'player', lat: 48.85, lng: 2.35,   population: 2.1 },
+  { id: 'ber',     name: 'Berlin',         faction: 'player', lat: 52.52, lng: 13.41,  population: 3.6 },
+  { id: 'mad',     name: 'Madrid',         faction: 'player', lat: 40.42, lng: -3.70,  population: 3.3 },
+  { id: 'rom',     name: 'Rome',           faction: 'player', lat: 41.90, lng: 12.50,  population: 2.9 },
+  { id: 'ams',     name: 'Amsterdam',      faction: 'player', lat: 52.37, lng: 4.90,   population: 0.9 },
+  { id: 'sto',     name: 'Stockholm',      faction: 'player', lat: 59.33, lng: 18.07,  population: 1.0 },
+  { id: 'war',     name: 'Warsaw',         faction: 'player', lat: 52.23, lng: 21.01,  population: 1.8 },
+  // Player: Other
+  { id: 'syd',     name: 'Sydney',         faction: 'player', lat: -33.87, lng: 151.21, population: 5.3 },
+  { id: 'sao',     name: 'Sao Paulo',      faction: 'player', lat: -23.55, lng: -46.63, population: 12.3 },
+  // Enemy (East) - Soviet/Russia + Asia
+  { id: 'mos',     name: 'Moscow',         faction: 'enemy', lat: 55.75, lng: 37.62,  population: 12.5 },
+  { id: 'len',     name: 'St Petersburg',  faction: 'enemy', lat: 59.94, lng: 30.32,  population: 5.1 },
+  { id: 'kiv',     name: 'Kiev',           faction: 'enemy', lat: 50.45, lng: 30.52,  population: 2.9 },
+  { id: 'bak',     name: 'Baku',           faction: 'enemy', lat: 40.41, lng: 49.87,  population: 2.3 },
+  { id: 'mns',     name: 'Minsk',          faction: 'enemy', lat: 53.90, lng: 27.57,  population: 2.0 },
+  { id: 'nov',     name: 'Novosibirsk',    faction: 'enemy', lat: 54.99, lng: 82.90,  population: 1.6 },
+  { id: 'vlv',     name: 'Vladivostok',    faction: 'enemy', lat: 43.11, lng: 131.87, population: 0.6 },
+  { id: 'kha',     name: 'Kharkov',        faction: 'enemy', lat: 49.99, lng: 36.23,  population: 1.4 },
+  { id: 'eka',     name: 'Yekaterinburg',  faction: 'enemy', lat: 56.84, lng: 60.60,  population: 1.5 },
+  { id: 'sam',     name: 'Samara',         faction: 'enemy', lat: 53.19, lng: 50.10,  population: 1.2 },
+  { id: 'omsk',    name: 'Omsk',           faction: 'enemy', lat: 54.99, lng: 73.37,  population: 1.2 },
+  { id: 'kaz',     name: 'Kazan',          faction: 'enemy', lat: 55.80, lng: 49.11,  population: 1.3 },
+  { id: 'nng',     name: 'Nizhny Novgorod',faction: 'enemy', lat: 56.33, lng: 44.00,  population: 1.3 },
+  { id: 'vol',     name: 'Volgograd',      faction: 'enemy', lat: 48.71, lng: 44.51,  population: 1.0 },
+  { id: 'tbi',     name: 'Tbilisi',        faction: 'enemy', lat: 41.72, lng: 44.79,  population: 1.1 },
+  { id: 'krk',     name: 'Krasnoyarsk',    faction: 'enemy', lat: 56.01, lng: 92.87,  population: 1.1 },
+  { id: 'irk',     name: 'Irkutsk',        faction: 'enemy', lat: 52.29, lng: 104.30, population: 0.6 },
+  { id: 'khb',     name: 'Khabarovsk',     faction: 'enemy', lat: 48.48, lng: 135.07, population: 0.6 },
+  { id: 'mur',     name: 'Murmansk',       faction: 'enemy', lat: 68.97, lng: 33.08,  population: 0.3 },
+  { id: 'tsh',     name: 'Tashkent',       faction: 'enemy', lat: 41.30, lng: 69.28,  population: 2.5 },
 ];
 
 export const UNIT_CONFIGS: Record<UnitType, { missiles: number; icon: string; label: string; color: string; maxFighters?: number; maxBombers?: number }> = {
