@@ -150,6 +150,7 @@ function GlobeRendererInner({
   placementMode,
 }: GlobeRendererProps) {
   const globeRef = useRef<any>(null);
+  (window as any).__globe = globeRef;
   const readyRef = useRef(false);
   const onUnitClickRef = useRef(onUnitClick);
   onUnitClickRef.current = onUnitClick;
@@ -216,23 +217,21 @@ function GlobeRendererInner({
     maxHp: u.maxHp,
   }));
 
-  // Build arc data for missiles — show full arc from launch origin to current position
+  // Build arc data for missiles — DEFCON-style: static arc from launch to target,
+  // dash length = progress (trail from origin to warhead)
+  // Quantize progress to nearest 2% to reduce geometry rebuilds and jitter
   const arcData: ArcData[] = missiles
-    .filter(m => m.state === 'flying' && m.progress > 0)
-    .map(m => {
-      // Full arc from launch point to current missile head position
-      const [eLat, eLng] = lerpLatLng(m.fromLat, m.fromLng, m.toLat, m.toLng, m.progress);
-      return {
-        id: m.id,
-        startLat: m.fromLat,
-        startLng: m.fromLng,
-        endLat: eLat,
-        endLng: eLng,
-        faction: m.faction,
-        progress: m.progress,
-        isNuke: (m as any).isNuke ?? true,
-      };
-    });
+    .filter(m => (m.state === 'flying' || m.state === 'exploded') && m.progress > 0)
+    .map(m => ({
+      id: m.id,
+      startLat: m.fromLat,
+      startLng: m.fromLng,
+      endLat: m.toLat,
+      endLng: m.toLng,
+      faction: m.faction,
+      progress: m.state === 'exploded' ? 1 : Math.round(m.progress * 50) / 50,
+      isNuke: (m as any).isNuke ?? true,
+    }));
 
   // Update debug rendering data
   if (debug.lastSnapshot) {
@@ -415,7 +414,7 @@ function GlobeRendererInner({
           if (d.faction === 'enemy') return 'rgba(255,85,85,0.3)';
           return 'rgba(0,0,0,0)';
         }}
-        polygonAltitude={0.006}
+        polygonAltitude={0.001}
         polygonLabel={(d: any) => `<span style="color:${d.faction === 'player' ? '#00A2FF' : '#FF5555'};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`}
         polygonsTransitionDuration={0}
         onPolygonClick={handlePolygonClick}
@@ -451,21 +450,29 @@ function GlobeRendererInner({
         arcStartLng="startLng"
         arcEndLat="endLat"
         arcEndLng="endLng"
-        arcColor={(d: any) => d.faction === 'player'
-          ? ['#FF8800', '#FFCC44']
-          : ['#FF4444', '#FF2222']}
-        arcStroke={(d: any) => d.isNuke ? 1.8 : 0.8}
-        arcDashLength={1}
-        arcDashGap={0}
+        arcColor={(d: any) => {
+          const exploded = d.progress >= 1;
+          if (d.faction === 'player') {
+            return exploded
+              ? ['rgba(255,136,0,0.25)', 'rgba(255,204,68,0.1)']
+              : ['rgba(255,136,0,0.9)', 'rgba(255,200,50,0.6)'];
+          }
+          return exploded
+            ? ['rgba(255,68,68,0.25)', 'rgba(255,34,34,0.1)']
+            : ['rgba(255,68,68,0.9)', 'rgba(255,34,34,0.6)'];
+        }}
+        arcStroke={(d: any) => d.isNuke ? 0.3 : 0.15}
+        arcDashLength={(d: any) => d.progress >= 1 ? 1 : Math.max(0.001, d.progress)}
+        arcDashGap={(d: any) => d.progress >= 1 ? 0 : Math.max(0.001, 1 - d.progress)}
         arcDashAnimateTime={0}
         arcAltitude={(d: any) => {
-          // Higher arc for nukes, lower for ABM/conventional
-          if (!d.isNuke) return 0.04;
-          // Scale altitude with distance between start and end
+          if (!d.isNuke) return 0.02;
+          // Scale with great-circle distance but keep modest
           const dlat = d.endLat - d.startLat;
           const dlng = d.endLng - d.startLng;
           const dist = Math.sqrt(dlat * dlat + dlng * dlng);
-          return Math.min(0.05 + dist * 0.004, 0.35);
+          // Short range (~10°) = 0.03, intercontinental (~80°) = 0.12, capped at 0.15
+          return Math.min(0.02 + dist * 0.0015, 0.15);
         }}
         arcsTransitionDuration={0}
 

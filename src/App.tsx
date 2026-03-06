@@ -149,6 +149,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
   useEffect(() => {
     const game = new Game();
     gameRef.current = game;
+    (window as any).__game = game;
     endgameShownRef.current = false;
 
     // Initial message
@@ -157,8 +158,10 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
     }, 500);
 
     const loop = (time: number) => {
-      game.update(time);
-      const s = game.state;
+      const currentGame = gameRef.current;
+      if (!currentGame) return;
+      currentGame.update(time);
+      const s = currentGame.state;
 
       // Debug snapshot
       debug.snapshot(s);
@@ -363,6 +366,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
     endgameShownRef.current = false;
     const game = new Game();
     gameRef.current = game;
+    (window as any).__game = game;
     setCurrentPlacement(null);
     showMsg('DEFCON 5 — Select a unit type from PLACE UNIT panel, then click the globe.', 6000);
   }, [showMsg]);

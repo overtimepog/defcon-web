@@ -690,6 +690,22 @@ body {
   50% { transform: scale(1.25); }
 }
 
+/* ---- Damaged unit indicator ---- */
+.unit-marker.unit-damaged {
+  opacity: 0.6;
+}
+.unit-marker.unit-damaged .unit-icon {
+  filter: saturate(0.5);
+}
+.unit-marker.unit-damaged::after {
+  content: '⚠';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  font-size: 8px;
+  color: #ff8800;
+}
+
 /* ---- Placement mode cursor ---- */
 #globe-container.placement-active {
   cursor: crosshair;
@@ -759,4 +775,34 @@ body {
 .unit-mode-defense .unit-label-tag {
   color: var(--player) !important;
   border-color: rgba(0,162,255,0.5) !important;
+}
+
+/* ---- Speed Controls ---- */
+#speed-controls {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.speed-btn {
+  background: rgba(0, 255, 65, 0.08);
+  border: 1px solid rgba(0, 255, 65, 0.3);
+  color: var(--green-dim);
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.speed-btn:hover {
+  background: rgba(0, 255, 65, 0.15);
+  color: var(--green);
+}
+
+.speed-btn.active {
+  background: rgba(0, 255, 65, 0.2);
+  border-color: var(--green);
+  color: var(--green);
+  text-shadow: 0 0 8px var(--green);
 }

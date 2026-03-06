@@ -1,7 +1,11 @@
 
 import type { GameState, GameUnit, Faction } from './definitions';
-import { ENEMY_NAVAL_ZONES, ENEMY_LAND_ZONES, isInZones } from './definitions';
+import { ENEMY_NAVAL_ZONES, ENEMY_LAND_ZONES, PLAYER_NAVAL_ZONES, PLAYER_LAND_ZONES, isInZones } from './definitions';
 import { uid, randItem, randFloat, geoDistance } from './utils';
+
+/** All ocean zones (both factions) for naval path validation */
+const ALL_NAVAL_ZONES = [...ENEMY_NAVAL_ZONES, ...PLAYER_NAVAL_ZONES];
+const ALL_LAND_ZONES = [...ENEMY_LAND_ZONES, ...PLAYER_LAND_ZONES];
 
 /**
  * AI that manages enemy units — places expanded unit types, toggles silo modes,
@@ -244,6 +248,24 @@ export class AIController {
     }
   }
 
+  /** Find a valid ocean point near a target — tries random offsets, validates against naval zones and avoids land */
+  private findOceanTarget(baseLat: number, baseLng: number, spreadLat: [number, number], spreadLng: [number, number]): { lat: number; lng: number } | null {
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const lat = baseLat + randFloat(spreadLat[0], spreadLat[1]);
+      const lng = baseLng + randFloat(spreadLng[0], spreadLng[1]);
+      // Must be in a naval zone AND not on any land zone
+      if (isInZones(lat, lng, ALL_NAVAL_ZONES) && !isInZones(lat, lng, ALL_LAND_ZONES)) {
+        return { lat, lng };
+      }
+    }
+    // Fallback: pick a random point from player naval zones (guaranteed ocean)
+    const zone = randItem(PLAYER_NAVAL_ZONES);
+    return {
+      lat: randFloat(zone.minLat, zone.maxLat),
+      lng: randFloat(zone.minLng, zone.maxLng),
+    };
+  }
+
   /** AI moves naval units toward strategic positions from DEFCON 4 */
   private lastNavalMoveTime = 0;
   private moveNavalUnits(state: GameState, now: number): void {
@@ -258,27 +280,32 @@ export class AIController {
       if (unit.targetLat != null) continue; // already moving
 
       if (unit.type === 'submarine' && unit.stealthed) {
-        // Move subs toward player coastline for future SLBM launch
         const target = randItem(playerCities);
-        // Position ~20 degrees offshore from target city
-        unit.targetLat = target.lat + randFloat(-10, 5);
-        unit.targetLng = target.lng + randFloat(-15, 15);
-        unit.state = 'moving';
-        if (!unit.speed) unit.speed = 0.3;
+        const pos = this.findOceanTarget(target.lat, target.lng, [-10, 5], [-15, 15]);
+        if (pos) {
+          unit.targetLat = pos.lat;
+          unit.targetLng = pos.lng;
+          unit.state = 'moving';
+          if (!unit.speed) unit.speed = 0.3;
+        }
       } else if (unit.type === 'battleship') {
-        // Move battleships toward player naval areas
         const target = randItem(playerCities);
-        unit.targetLat = target.lat + randFloat(-15, 5);
-        unit.targetLng = target.lng + randFloat(-20, 20);
-        unit.state = 'moving';
-        if (!unit.speed) unit.speed = 0.2;
+        const pos = this.findOceanTarget(target.lat, target.lng, [-15, 5], [-20, 20]);
+        if (pos) {
+          unit.targetLat = pos.lat;
+          unit.targetLng = pos.lng;
+          unit.state = 'moving';
+          if (!unit.speed) unit.speed = 0.2;
+        }
       } else if (unit.type === 'carrier') {
-        // Move carriers within bomber range of player territory
         const target = randItem(playerCities);
-        unit.targetLat = target.lat + randFloat(-20, -5);
-        unit.targetLng = target.lng + randFloat(-15, 15);
-        unit.state = 'moving';
-        if (!unit.speed) unit.speed = 0.2;
+        const pos = this.findOceanTarget(target.lat, target.lng, [-20, -5], [-15, 15]);
+        if (pos) {
+          unit.targetLat = pos.lat;
+          unit.targetLng = pos.lng;
+          unit.state = 'moving';
+          if (!unit.speed) unit.speed = 0.2;
+        }
       }
     }
   }

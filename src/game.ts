@@ -1,11 +1,13 @@
 
 import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Faction } from './definitions';
-import { CITIES, UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones } from './definitions';
+import { CITIES, UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, ENEMY_LAND_ZONES, ENEMY_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones } from './definitions';
+
+const ALL_LAND_ZONES = [...PLAYER_LAND_ZONES, ...ENEMY_LAND_ZONES];
 import { uid, randFloat, geoDistance, fmtPop, lerpLatLng } from './utils';
 import { AIController } from './ai';
 import { debug } from './debug';
 
-const MISSILE_SPEED = 0.18; // progress per second
+const MISSILE_SPEED = 0.035; // progress per second (~28s flight at 1x, ~1.4s at 20x)
 const EXPLOSION_MAX_RADIUS = 0.55;
 const EXPLOSION_DURATION = 2.5;
 const NUKE_KILL_RADIUS_DEG = 6;
@@ -280,7 +282,7 @@ export class Game {
       if (m.progress >= 1) {
         m.progress = 1;
         m.state = 'exploded';
-        m.explodeTimer = 0.5;
+        m.explodeTimer = 3; // keep trail visible for 3 seconds (game time)
         this.handleImpact(m.toLat, m.toLng, m.faction);
       }
     }
@@ -763,8 +765,20 @@ export class Game {
 
       const speed = (unit.speed ?? NAVAL_MOVE_SPEED) * dt * 10;
       const fraction = Math.min(speed / dist, 1);
-      unit.lat += (unit.targetLat - unit.lat) * fraction;
-      unit.lng += (unit.targetLng - unit.lng) * fraction;
+      const nextLat = unit.lat + (unit.targetLat - unit.lat) * fraction;
+      const nextLng = unit.lng + (unit.targetLng - unit.lng) * fraction;
+
+      // Prevent naval units from crossing land
+      if (isInZones(nextLat, nextLng, ALL_LAND_ZONES)) {
+        // Cancel movement — unit arrived at coast
+        unit.targetLat = undefined;
+        unit.targetLng = undefined;
+        if (unit.state === 'moving') unit.state = 'idle';
+        continue;
+      }
+
+      unit.lat = nextLat;
+      unit.lng = nextLng;
       unit.state = 'moving';
     }
   }
