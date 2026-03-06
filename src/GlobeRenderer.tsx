@@ -306,7 +306,7 @@ function GlobeRendererInner({
     return { unitData, arcData, ringData };
   }, [playerUnits, enemyUnits, selectedUnit, missiles, explosions]);
 
-  // Style the globe after ready
+  // Style the globe after ready + renderer optimization
   useEffect(() => {
     if (!globeRef.current) return;
     const globe = globeRef.current;
@@ -320,6 +320,16 @@ function GlobeRendererInner({
 
         readyRef.current = true;
         clearInterval(interval);
+
+        // Cap pixel ratio for performance (biggest GPU win)
+        try {
+          const renderer = globe.renderer() as THREE.WebGLRenderer;
+          if (renderer) {
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+            renderer.shadowMap.enabled = false;
+            renderer.toneMapping = THREE.NoToneMapping;
+          }
+        } catch {}
 
         globe.pointOfView({ lat: 40, lng: -30, altitude: 2.2 }, 0);
 
@@ -354,30 +364,34 @@ function GlobeRendererInner({
   }, []);
 
   const handleGlobeClick = useCallback(({ lat, lng }: { lat: number; lng: number }) => {
-    onGlobeClick(lat, lng, 0);
-  }, [onGlobeClick]);
+    onGlobeClickRef.current(lat, lng, 0);
+  }, []);
 
   const handleGlobeRightClick = useCallback(({ lat, lng }: { lat: number; lng: number }) => {
-    onGlobeClick(lat, lng, 2);
-  }, [onGlobeClick]);
+    onGlobeClickRef.current(lat, lng, 2);
+  }, []);
+
+  // Store onGlobeClick in ref to avoid re-creating all handlers when it changes
+  const onGlobeClickRef = useRef(onGlobeClick);
+  onGlobeClickRef.current = onGlobeClick;
 
   // Forward polygon clicks as globe clicks so territory overlays don't swallow events
-  const handlePolygonClick = useCallback((polygon: any, _event: any, coords: { lat: number; lng: number }) => {
-    onGlobeClick(coords.lat, coords.lng, 0);
-  }, [onGlobeClick]);
+  const handlePolygonClick = useCallback((_polygon: any, _event: any, coords: { lat: number; lng: number }) => {
+    onGlobeClickRef.current(coords.lat, coords.lng, 0);
+  }, []);
 
-  const handlePolygonRightClick = useCallback((polygon: any, _event: any, coords: { lat: number; lng: number }) => {
-    onGlobeClick(coords.lat, coords.lng, 2);
-  }, [onGlobeClick]);
+  const handlePolygonRightClick = useCallback((_polygon: any, _event: any, coords: { lat: number; lng: number }) => {
+    onGlobeClickRef.current(coords.lat, coords.lng, 2);
+  }, []);
 
   // Forward label clicks (cities) as globe clicks so they don't swallow events
   const handleLabelClick = useCallback((_label: any, _event: any, coords: { lat: number; lng: number }) => {
-    onGlobeClick(coords.lat, coords.lng, 0);
-  }, [onGlobeClick]);
+    onGlobeClickRef.current(coords.lat, coords.lng, 0);
+  }, []);
 
   const handleLabelRightClick = useCallback((_label: any, _event: any, coords: { lat: number; lng: number }) => {
-    onGlobeClick(coords.lat, coords.lng, 2);
-  }, [onGlobeClick]);
+    onGlobeClickRef.current(coords.lat, coords.lng, 2);
+  }, []);
 
   // Create HTML element for each unit
   const createUnitElement = useCallback((d: any) => {
@@ -423,11 +437,74 @@ function GlobeRendererInner({
     return el;
   }, []);
 
+  // ---- Memoize ALL callback props to prevent globe internal rebuilds ----
+  const polygonCapColorFn = useCallback((d: any) => {
+    if (d.faction === 'player') return 'rgba(0,100,255,0.08)';
+    if (d.faction === 'enemy') return 'rgba(255,40,40,0.08)';
+    if (d.faction === 'neutral') return 'rgba(60,60,60,0.06)';
+    return 'rgba(0,0,0,0)';
+  }, []);
+  const polygonSideColorFn = useCallback(() => 'rgba(0,0,0,0)', []);
+  const polygonStrokeColorFn = useCallback((d: any) => {
+    if (d.faction === 'player') return 'rgba(0,162,255,0.35)';
+    if (d.faction === 'enemy') return 'rgba(255,85,85,0.3)';
+    if (d.faction === 'neutral') return 'rgba(100,100,100,0.15)';
+    return 'rgba(0,0,0,0)';
+  }, []);
+  const polygonLabelFn = useCallback((d: any) => {
+    const color = d.faction === 'player' ? '#00A2FF' : d.faction === 'enemy' ? '#FF5555' : '#666666';
+    return `<span style="color:${color};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`;
+  }, []);
+
+  const labelTextFn = useCallback((d: any) => d.alive ? d.name : `${d.name} ✝`, []);
+  const labelSizeFn = useCallback((d: any) => {
+    if (!d.alive) return 0.25;
+    return 0.35 + Math.min(d.population / 15, 0.65);
+  }, []);
+  const labelDotRadiusFn = useCallback((d: any) => {
+    if (!d.alive) return 0.1;
+    return 0.15 + Math.min(d.population / 10, 0.5);
+  }, []);
+  const labelColorFn = useCallback((d: any) => {
+    if (!d.alive) return 'rgba(80,40,40,0.5)';
+    return d.faction === 'player' ? 'rgba(0,162,255,0.9)' : 'rgba(255,85,85,0.9)';
+  }, []);
+  const labelDotOrientationFn = useCallback(() => 'top' as any, []);
+
+  const arcColorFn = useCallback((d: any) => {
+    const exploded = d.progress >= 1;
+    if (d.faction === 'player') {
+      return exploded
+        ? ['rgba(255,136,0,0.25)', 'rgba(255,204,68,0.1)']
+        : ['rgba(255,136,0,0.9)', 'rgba(255,200,50,0.6)'];
+    }
+    return exploded
+      ? ['rgba(255,68,68,0.25)', 'rgba(255,34,34,0.1)']
+      : ['rgba(255,68,68,0.9)', 'rgba(255,34,34,0.6)'];
+  }, []);
+  const arcStrokeFn = useCallback((d: any) => d.isNuke ? 0.3 : 0.15, []);
+  const arcDashLengthFn = useCallback((d: any) => d.progress >= 1 ? 1 : Math.max(0.001, d.progress), []);
+  const arcDashGapFn = useCallback((d: any) => d.progress >= 1 ? 0 : Math.max(0.001, 1 - d.progress), []);
+  const arcAltitudeFn = useCallback((d: any) => {
+    if (!d.isNuke) return 0.02;
+    const dlat = d.endLat - d.startLat;
+    const dlng = d.endLng - d.startLng;
+    const dist = Math.sqrt(dlat * dlat + dlng * dlng);
+    return Math.min(0.02 + dist * 0.0015, 0.15);
+  }, []);
+
+  const ringMaxRadiusFn = useCallback((d: any) => d.maxR, []);
+  const ringPropagationSpeedFn = useCallback((d: any) => d.propagationSpeed, []);
+  const ringRepeatPeriodFn = useCallback((d: any) => d.repeatPeriod, []);
+  const ringColorFn = useCallback((d: any) => () => d.color, []);
+
+  const preventContext = useCallback((e: React.MouseEvent) => e.preventDefault(), []);
+
   return (
     <div
       id="globe-container"
       className={placementMode ? 'placement-active' : ''}
-      onContextMenu={e => e.preventDefault()}
+      onContextMenu={preventContext}
     >
       <Globe
         ref={globeRef}
@@ -441,24 +518,11 @@ function GlobeRendererInner({
         // Territory overlay — real country polygons colored by faction
         polygonsData={countryFeatures}
         polygonGeoJsonGeometry="geometry"
-        polygonCapColor={(d: any) => {
-          if (d.faction === 'player') return 'rgba(0,100,255,0.08)';
-          if (d.faction === 'enemy') return 'rgba(255,40,40,0.08)';
-          if (d.faction === 'neutral') return 'rgba(60,60,60,0.06)';
-          return 'rgba(0,0,0,0)';
-        }}
-        polygonSideColor={() => 'rgba(0,0,0,0)'}
-        polygonStrokeColor={(d: any) => {
-          if (d.faction === 'player') return 'rgba(0,162,255,0.35)';
-          if (d.faction === 'enemy') return 'rgba(255,85,85,0.3)';
-          if (d.faction === 'neutral') return 'rgba(100,100,100,0.15)';
-          return 'rgba(0,0,0,0)';
-        }}
+        polygonCapColor={polygonCapColorFn}
+        polygonSideColor={polygonSideColorFn}
+        polygonStrokeColor={polygonStrokeColorFn}
         polygonAltitude={0.006}
-        polygonLabel={(d: any) => {
-          const color = d.faction === 'player' ? '#00A2FF' : d.faction === 'enemy' ? '#FF5555' : '#666666';
-          return `<span style="color:${color};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`;
-        }}
+        polygonLabel={polygonLabelFn}
         polygonsTransitionDuration={0}
         onPolygonClick={handlePolygonClick}
         onPolygonRightClick={handlePolygonRightClick}
@@ -475,24 +539,13 @@ function GlobeRendererInner({
         labelsData={cities}
         labelLat="lat"
         labelLng="lng"
-        labelText={(d: any) => d.alive ? d.name : `${d.name} ✝`}
-        labelSize={(d: any) => {
-          if (!d.alive) return 0.25;
-          // Scale with population: 0.3M → 0.35, 12M → 1.0
-          return 0.35 + Math.min(d.population / 15, 0.65);
-        }}
-        labelDotRadius={(d: any) => {
-          if (!d.alive) return 0.1;
-          // Diamond size scales with population
-          return 0.15 + Math.min(d.population / 10, 0.5);
-        }}
-        labelColor={(d: any) => {
-          if (!d.alive) return 'rgba(80,40,40,0.5)';
-          return d.faction === 'player' ? 'rgba(0,162,255,0.9)' : 'rgba(255,85,85,0.9)';
-        }}
+        labelText={labelTextFn}
+        labelSize={labelSizeFn}
+        labelDotRadius={labelDotRadiusFn}
+        labelColor={labelColorFn}
         labelResolution={2}
         labelAltitude={0.01}
-        labelDotOrientation={() => 'top' as any}
+        labelDotOrientation={labelDotOrientationFn}
         onLabelClick={handleLabelClick}
         onLabelRightClick={handleLabelRightClick}
 
@@ -502,40 +555,22 @@ function GlobeRendererInner({
         arcStartLng="startLng"
         arcEndLat="endLat"
         arcEndLng="endLng"
-        arcColor={(d: any) => {
-          const exploded = d.progress >= 1;
-          if (d.faction === 'player') {
-            return exploded
-              ? ['rgba(255,136,0,0.25)', 'rgba(255,204,68,0.1)']
-              : ['rgba(255,136,0,0.9)', 'rgba(255,200,50,0.6)'];
-          }
-          return exploded
-            ? ['rgba(255,68,68,0.25)', 'rgba(255,34,34,0.1)']
-            : ['rgba(255,68,68,0.9)', 'rgba(255,34,34,0.6)'];
-        }}
-        arcStroke={(d: any) => d.isNuke ? 0.3 : 0.15}
-        arcDashLength={(d: any) => d.progress >= 1 ? 1 : Math.max(0.001, d.progress)}
-        arcDashGap={(d: any) => d.progress >= 1 ? 0 : Math.max(0.001, 1 - d.progress)}
+        arcColor={arcColorFn}
+        arcStroke={arcStrokeFn}
+        arcDashLength={arcDashLengthFn}
+        arcDashGap={arcDashGapFn}
         arcDashAnimateTime={0}
-        arcAltitude={(d: any) => {
-          if (!d.isNuke) return 0.02;
-          // Scale with great-circle distance but keep modest
-          const dlat = d.endLat - d.startLat;
-          const dlng = d.endLng - d.startLng;
-          const dist = Math.sqrt(dlat * dlat + dlng * dlng);
-          // Short range (~10°) = 0.03, intercontinental (~80°) = 0.12, capped at 0.15
-          return Math.min(0.02 + dist * 0.0015, 0.15);
-        }}
+        arcAltitude={arcAltitudeFn}
         arcsTransitionDuration={0}
 
         // Rings layer — explosions + radar
         ringsData={ringData}
         ringLat="lat"
         ringLng="lng"
-        ringMaxRadius={(d: any) => d.maxR}
-        ringPropagationSpeed={(d: any) => d.propagationSpeed}
-        ringRepeatPeriod={(d: any) => d.repeatPeriod}
-        ringColor={(d: any) => () => d.color}
+        ringMaxRadius={ringMaxRadiusFn}
+        ringPropagationSpeed={ringPropagationSpeedFn}
+        ringRepeatPeriod={ringRepeatPeriodFn}
+        ringColor={ringColorFn}
 
         // Click handlers
         onGlobeClick={handleGlobeClick}

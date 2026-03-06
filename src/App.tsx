@@ -298,7 +298,9 @@ function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }
     }, 500);
 
     let lastRenderTime = 0;
-    const RENDER_INTERVAL = 50; // ~20fps for React UI updates (game logic runs at full speed)
+    const RENDER_INTERVAL = 100; // ~10fps for React UI updates (game logic runs at full speed)
+    // Track previous counts to avoid unnecessary re-renders
+    let prevKey = '';
 
     const loop = (time: number) => {
       const currentGame = gameRef.current;
@@ -310,7 +312,16 @@ function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }
         lastRenderTime = time;
         const s = currentGame.state;
 
-        // Debug snapshot
+        // Build a change key from volatile data — skip render if nothing changed
+        const flyingCount = s.missiles.filter(m => m.state === 'flying').length;
+        const key = `${s.defcon}|${s.phase}|${s.playerUnits.length}|${s.enemyUnits.length}|${flyingCount}|${s.explosions.length}|${s.selectedUnit}|${s.gameSpeed}|${Math.round(s.gameTime)}|${Math.round(s.playerScore*10)}|${Math.round(s.enemyScore*10)}|${s.victoryCountdown > 0 ? Math.round(s.victoryCountdown) : 0}`;
+        if (key === prevKey) {
+          animRef.current = requestAnimationFrame(loop);
+          return;
+        }
+        prevKey = key;
+
+        // Debug snapshot (already throttled internally)
         debug.snapshot(s);
 
         // Create snapshot with new array refs for React
@@ -337,6 +348,25 @@ function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }
       cancelAnimationFrame(animRef.current);
     };
   }, [showMsg, scoringMode, playerTerritory, enemyTerritory]);
+
+  // Prevent wheel events on HUD from causing browser zoom — let globe handle zoom
+  useEffect(() => {
+    const hudEl = document.getElementById('hud');
+    if (!hudEl) return;
+    const prevent = (e: WheelEvent) => {
+      e.preventDefault();
+    };
+    hudEl.addEventListener('wheel', prevent, { passive: false });
+    // Also prevent Ctrl+wheel browser zoom globally in game
+    const preventBrowserZoom = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) e.preventDefault();
+    };
+    window.addEventListener('wheel', preventBrowserZoom, { passive: false });
+    return () => {
+      hudEl.removeEventListener('wheel', prevent);
+      window.removeEventListener('wheel', preventBrowserZoom);
+    };
+  }, []);
 
   // Keyboard handler
   useEffect(() => {

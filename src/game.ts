@@ -25,6 +25,20 @@ export class Game {
   private lastTime = 0;
   private abmCooldowns: Map<string, number> = new Map(); // unitId -> last fire time
 
+  // Cached allUnits to avoid repeated spread operations per frame
+  private _allUnitsCache: GameUnit[] = [];
+  private _allUnitsCacheKey = '';
+
+  /** Get combined player+enemy units array, cached per frame */
+  private getAllUnits(): GameUnit[] {
+    const key = `${this.state.playerUnits.length}|${this.state.enemyUnits.length}|${Math.round(this.state.gameTime * 10)}`;
+    if (key !== this._allUnitsCacheKey) {
+      this._allUnitsCacheKey = key;
+      this._allUnitsCache = [...this.state.playerUnits, ...this.state.enemyUnits];
+    }
+    return this._allUnitsCache;
+  }
+
   constructor(scoringMode: ScoringMode = 'default', playerTerritory: TerritoryId = 'north_america', enemyTerritory: TerritoryId = 'russia') {
     // Set active zones based on territory selection
     setActiveZones(playerTerritory, enemyTerritory);
@@ -119,7 +133,7 @@ export class Game {
   }
 
   private updateBombers(dt: number): void {
-    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = this.getAllUnits();
     for (const unit of allUnits) {
       if (unit.state === 'destroyed') continue;
 
@@ -166,7 +180,7 @@ export class Game {
         // Already dropped, heading back to base — check if arrived
         this.returnToBase(unit);
         // If close to any friendly airbase/carrier, reload nuke and refuel
-        const friendlyBases = [...this.state.playerUnits, ...this.state.enemyUnits].filter(u =>
+        const friendlyBases = this.getAllUnits().filter(u =>
           u.faction === unit.faction &&
           (u.type === 'airbase' || u.type === 'carrier') &&
           u.state !== 'destroyed'
@@ -207,7 +221,7 @@ export class Game {
 
   private returnToBase(unit: GameUnit): void {
     if (!unit.parentId) return;
-    const parent = [...this.state.playerUnits, ...this.state.enemyUnits].find(u => u.id === unit.parentId);
+    const parent = this.getAllUnits().find(u => u.id === unit.parentId);
     if (parent && parent.state !== 'destroyed') {
       unit.targetLat = parent.lat;
       unit.targetLng = parent.lng;
@@ -215,7 +229,7 @@ export class Game {
   }
 
   private updateFighterInterceptions(dt: number): void {
-    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = this.getAllUnits();
     const fighters = allUnits.filter(u => u.type === 'fighter' && u.state !== 'destroyed');
 
     for (const fighter of fighters) {
@@ -362,14 +376,17 @@ export class Game {
         }
       }
     }
-    this.state.missiles = this.state.missiles.filter(m => !toRemove.includes(m.id));
+    if (toRemove.length > 0) {
+      const removeSet = new Set(toRemove);
+      this.state.missiles = this.state.missiles.filter(m => !removeSet.has(m.id));
+    }
   }
 
   /** ABM defense + anti-air: silos in defense mode auto-fire at incoming missiles, bombers, and fighters */
   private updateABMDefense(now: number): void {
     if (this.state.defcon > 3) return;
 
-    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = this.getAllUnits();
     const allSilos = allUnits.filter(u => u.type === 'silo' && u.state !== 'destroyed');
 
     for (const silo of allSilos) {
@@ -534,7 +551,7 @@ export class Game {
     }
 
     // Damage units in range (HP-based)
-    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = this.getAllUnits();
     for (const unit of allUnits) {
       if (unit.state === 'destroyed') continue;
       const dist = geoDistance(lat, lng, unit.lat, unit.lng);
@@ -561,7 +578,10 @@ export class Game {
       exp.radius = EXPLOSION_MAX_RADIUS * Math.pow(progress, 0.4);
       exp.alpha = 1 - progress;
     }
-    this.state.explosions = this.state.explosions.filter(e => !toRemove.includes(e.id));
+    if (toRemove.length > 0) {
+      const removeSet = new Set(toRemove);
+      this.state.explosions = this.state.explosions.filter(e => !removeSet.has(e.id));
+    }
   }
 
   public advanceDefcon(): void {
@@ -870,7 +890,7 @@ export class Game {
   /** Move naval units toward their target */
   private updateNavalMovement(dt: number): void {
     const navalTypes = ['submarine', 'battleship', 'carrier'];
-    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = this.getAllUnits();
     for (const unit of allUnits) {
       if (unit.state === 'destroyed') continue;
       if (!navalTypes.includes(unit.type)) continue;
@@ -908,7 +928,7 @@ export class Game {
   /** Battleship auto-attack enemy surface ships + bombers; Carrier depth charges vs subs */
   private updateNavalCombat(): void {
     if (this.state.defcon > 2) return;
-    const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+    const allUnits = this.getAllUnits();
 
     // Battleship anti-air: shoot down enemy bombers in range
     for (const unit of allUnits) {
@@ -1059,7 +1079,7 @@ export class Game {
 
     if (this.state.victoryCountdown < 0) {
       // Check if 80% of nukes are expended
-      const allUnits = [...this.state.playerUnits, ...this.state.enemyUnits];
+      const allUnits = this.getAllUnits();
       const remainingNukes = allUnits
         .filter(u => u.state !== 'destroyed')
         .reduce((s, u) => s + u.missiles, 0);
