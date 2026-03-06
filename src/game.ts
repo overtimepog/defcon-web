@@ -110,6 +110,9 @@ export class Game {
     // AI
     this.ai.tick(this.state, timestamp);
 
+    // Update ghost detection
+    this.updateGhosts();
+
     // Check win condition
     this.checkWinCondition();
   }
@@ -1096,6 +1099,51 @@ export class Game {
     // Update stealth based on mode
     unit.stealthed = unit.sonarMode === 'passive';
     return unit.sonarMode;
+  }
+
+  /** Update ghost detection — record last-known positions for enemy units */
+  private updateGhosts(): void {
+    const GHOST_FADE_TIME = 30; // ghosts for mobile units fade after 30s
+
+    for (const unit of this.state.enemyUnits) {
+      if (unit.state === 'destroyed') continue;
+
+      const isStationary = unit.type === 'silo' || unit.type === 'radar' || unit.type === 'airbase';
+
+      // Mark ghost when unit is launching (reveals position)
+      if (unit.state === 'launching' || unit.state === 'armed') {
+        if (unit.type === 'silo' && unit.mode === 'launch') {
+          // Silo in launch mode reveals itself
+          unit.ghostLat = unit.lat;
+          unit.ghostLng = unit.lng;
+          unit.ghostTime = this.state.gameTime;
+          unit.ghostPersist = true; // buildings persist
+        }
+      }
+
+      // Detected by player radar/units — set ghost
+      const detected = this.state.playerUnits.some(pu => {
+        if (pu.state === 'destroyed') return false;
+        const range = pu.type === 'radar' ? 30 : pu.type === 'silo' ? 15 : 10;
+        return geoDistance(pu.lat, pu.lng, unit.lat, unit.lng) < range;
+      });
+
+      if (detected) {
+        unit.ghostLat = unit.lat;
+        unit.ghostLng = unit.lng;
+        unit.ghostTime = this.state.gameTime;
+        unit.ghostPersist = isStationary;
+      }
+
+      // Fade mobile ghosts after GHOST_FADE_TIME
+      if (!unit.ghostPersist && unit.ghostTime != null) {
+        if (this.state.gameTime - unit.ghostTime > GHOST_FADE_TIME) {
+          unit.ghostLat = undefined;
+          unit.ghostLng = undefined;
+          unit.ghostTime = undefined;
+        }
+      }
+    }
   }
 
   private combatStartTime = 0;

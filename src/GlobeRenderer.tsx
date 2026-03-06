@@ -90,6 +90,7 @@ interface UnitHtmlData {
   sonarMode?: string;
   hp: number;
   maxHp: number;
+  isGhost?: boolean; // ghost marker at last-known position
 }
 
 interface CityData {
@@ -200,22 +201,59 @@ function GlobeRendererInner({
 
   const revealedByLaunch = enemyUnits.filter(enemy => enemy.state === 'launching');
   const allVisibleEnemies = [...new Set([...visibleEnemies, ...revealedByLaunch])];
+  const visibleIds = new Set(allVisibleEnemies.map(u => u.id));
+
+  // Build ghost markers for enemies not currently visible but with ghost data
+  const ghostMarkers: UnitHtmlData[] = enemyUnits
+    .filter(u => !visibleIds.has(u.id) && u.state !== 'destroyed' && u.ghostLat != null)
+    .map(u => ({
+      id: `ghost_${u.id}`,
+      lat: u.ghostLat!,
+      lng: u.ghostLng!,
+      type: u.type,
+      faction: u.faction,
+      state: 'ghost',
+      missiles: 0,
+      selected: false,
+      mode: u.mode,
+      sonarMode: u.sonarMode,
+      hp: u.hp,
+      maxHp: u.maxHp,
+      isGhost: true,
+    }));
 
   // Build HTML element data for units
-  const unitData: UnitHtmlData[] = [...playerUnits, ...allVisibleEnemies].map(u => ({
-    id: u.id,
-    lat: u.lat,
-    lng: u.lng,
-    type: u.type,
-    faction: u.faction,
-    state: u.state,
-    missiles: u.missiles,
-    selected: u.id === selectedUnit,
-    mode: u.mode,
-    sonarMode: u.sonarMode,
-    hp: u.hp,
-    maxHp: u.maxHp,
-  }));
+  const unitData: UnitHtmlData[] = [
+    ...playerUnits.map(u => ({
+      id: u.id,
+      lat: u.lat,
+      lng: u.lng,
+      type: u.type,
+      faction: u.faction,
+      state: u.state,
+      missiles: u.missiles,
+      selected: u.id === selectedUnit,
+      mode: u.mode,
+      sonarMode: u.sonarMode,
+      hp: u.hp,
+      maxHp: u.maxHp,
+    })),
+    ...allVisibleEnemies.map(u => ({
+      id: u.id,
+      lat: u.lat,
+      lng: u.lng,
+      type: u.type,
+      faction: u.faction,
+      state: u.state,
+      missiles: u.missiles,
+      selected: u.id === selectedUnit,
+      mode: u.mode,
+      sonarMode: u.sonarMode,
+      hp: u.hp,
+      maxHp: u.maxHp,
+    })),
+    ...ghostMarkers,
+  ];
 
   // Build arc data for missiles — DEFCON-style: static arc from launch to target,
   // dash length = progress (trail from origin to warhead)
@@ -352,23 +390,32 @@ function GlobeRendererInner({
 
   // Create HTML element for each unit
   const createUnitElement = useCallback((d: any) => {
-    const color = d.state === 'destroyed' ? '#333333' : factionColor(d.faction);
+    const isGhost = d.isGhost || d.state === 'ghost';
+    const color = d.state === 'destroyed' ? '#333333' : isGhost ? '#666666' : factionColor(d.faction);
     const svgFn = UNIT_SVGS[d.type] ?? UNIT_SVGS.silo;
     const svg = svgFn(color, d.mode);
 
     const el = document.createElement('div');
     el.className = `unit-marker unit-${d.type} unit-${d.faction} unit-state-${d.state}`;
+    if (isGhost) el.classList.add('unit-ghost');
     if (d.selected) el.classList.add('unit-selected');
     if (d.mode) el.classList.add(`unit-mode-${d.mode}`);
-    if (d.hp < d.maxHp && d.state !== 'destroyed') el.classList.add('unit-damaged');
+    if (d.hp < d.maxHp && d.state !== 'destroyed' && !isGhost) el.classList.add('unit-damaged');
 
     const modeTag = d.type === 'silo' && d.mode ? ` [${d.mode === 'launch' ? 'ICBM' : 'ABM'}]`
       : d.type === 'submarine' && d.sonarMode ? ` [${d.sonarMode === 'passive' ? 'PSV' : d.sonarMode === 'active' ? 'ACT' : 'MRBM'}]`
       : '';
+    const ghostLabel = isGhost ? ' [GHOST]' : '';
     el.innerHTML = `
       <div class="unit-icon">${svg}</div>
-      <div class="unit-label-tag">${d.type.toUpperCase()}${modeTag}</div>
+      <div class="unit-label-tag">${d.type.toUpperCase()}${modeTag}${ghostLabel}</div>
     `;
+
+    if (isGhost) {
+      el.style.pointerEvents = 'none';
+      el.style.cursor = 'default';
+      return el;
+    }
 
     el.style.pointerEvents = 'auto';
     el.style.cursor = 'pointer';

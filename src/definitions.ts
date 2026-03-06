@@ -54,6 +54,11 @@ export interface GameUnit {
   sonarMode?: 'passive' | 'active' | 'launch';
   // last missile launch timestamp
   lastLaunchTime?: number;
+  // ghost detection: last known position when unit was detected
+  ghostLat?: number;
+  ghostLng?: number;
+  ghostTime?: number; // game time when ghost was created
+  ghostPersist?: boolean; // true for stationary units (silos, radars, airbases)
 }
 
 export interface Missile {

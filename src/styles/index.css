@@ -759,6 +759,27 @@ body {
   color: #ff8800;
 }
 
+/* Ghost markers — last-known positions */
+.unit-marker.unit-ghost {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.unit-marker.unit-ghost .unit-icon {
+  filter: saturate(0) brightness(0.8);
+}
+.unit-marker.unit-ghost .unit-label-tag {
+  color: #666 !important;
+  border-color: rgba(100,100,100,0.3) !important;
+  font-style: italic;
+}
+@keyframes ghost-flicker {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.2; }
+}
+.unit-marker.unit-ghost {
+  animation: ghost-flicker 3s ease-in-out infinite;
+}
+
 /* ---- Placement mode cursor ---- */
 #globe-container.placement-active {
   cursor: crosshair;
