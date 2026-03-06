@@ -297,28 +297,36 @@ function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }
       showMsg('DEFCON 5 — Select a unit type from PLACE UNIT panel, then click the globe.', 6000);
     }, 500);
 
+    let lastRenderTime = 0;
+    const RENDER_INTERVAL = 50; // ~20fps for React UI updates (game logic runs at full speed)
+
     const loop = (time: number) => {
       const currentGame = gameRef.current;
       if (!currentGame) return;
       currentGame.update(time);
-      const s = currentGame.state;
 
-      // Debug snapshot
-      debug.snapshot(s);
+      // Throttle React state updates to reduce re-renders
+      if (time - lastRenderTime >= RENDER_INTERVAL) {
+        lastRenderTime = time;
+        const s = currentGame.state;
 
-      // Create snapshot with new array refs for React
-      setState({
-        ...s,
-        playerUnits: [...s.playerUnits],
-        enemyUnits: [...s.enemyUnits],
-        missiles: [...s.missiles],
-        explosions: [...s.explosions],
-        cities: [...s.cities],
-      });
+        // Debug snapshot
+        debug.snapshot(s);
 
-      if (s.phase === 'ended' && !endgameShownRef.current) {
-        endgameShownRef.current = true;
-        setTimeout(() => setShowEndgame(true), 1000);
+        // Create snapshot with new array refs for React
+        setState({
+          ...s,
+          playerUnits: [...s.playerUnits],
+          enemyUnits: [...s.enemyUnits],
+          missiles: [...s.missiles],
+          explosions: [...s.explosions],
+          cities: [...s.cities],
+        });
+
+        if (s.phase === 'ended' && !endgameShownRef.current) {
+          endgameShownRef.current = true;
+          setTimeout(() => setShowEndgame(true), 1000);
+        }
       }
 
       animRef.current = requestAnimationFrame(loop);

@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useState, memo } from 'react';
+import { useRef, useEffect, useCallback, useState, useMemo, memo } from 'react';
 import Globe from 'react-globe.gl';
 import * as THREE from 'three';
 import type { GameUnit, Explosion, TerritoryId } from './definitions';
@@ -176,14 +176,14 @@ function GlobeRendererInner({
       .catch(() => {});
   }, []);
 
-  // Color countries based on active territory selections
-  const countryFeatures = allCountryFeatures.map(f => {
+  // Color countries based on active territory selections (memoized — territories rarely change)
+  const countryFeatures = useMemo(() => allCountryFeatures.map(f => {
     let faction: string | null = null;
     if (f.territory === playerTerritory) faction = 'player';
     else if (f.territory === enemyTerritory) faction = 'enemy';
-    else if (f.territory) faction = 'neutral'; // belongs to a territory but not in play
+    else if (f.territory) faction = 'neutral';
     return { ...f, faction };
-  });
+  }), [allCountryFeatures, playerTerritory, enemyTerritory]);
 
   // Radar detection ranges by unit type
   const DETECTION_RANGES: Record<string, number> = {
@@ -197,132 +197,114 @@ function GlobeRendererInner({
     bomber: 8,
   };
 
-  // Filter enemy units through fog of war
-  const visibleEnemies = enemyUnits.filter(enemy => {
-    if (enemy.state === 'destroyed') return true;
-    if (enemy.type === 'submarine' && enemy.stealthed) return false;
-    return playerUnits.some(pu => {
-      if (pu.state === 'destroyed') return false;
-      const range = DETECTION_RANGES[pu.type] ?? 10;
-      return geoDistance(pu.lat, pu.lng, enemy.lat, enemy.lng) < range;
+  // Filter enemy units through fog of war (memoized)
+  const { unitData, arcData, ringData } = useMemo(() => {
+    const visibleEnemies = enemyUnits.filter(enemy => {
+      if (enemy.state === 'destroyed') return true;
+      if (enemy.type === 'submarine' && enemy.stealthed) return false;
+      return playerUnits.some(pu => {
+        if (pu.state === 'destroyed') return false;
+        const range = DETECTION_RANGES[pu.type] ?? 10;
+        return geoDistance(pu.lat, pu.lng, enemy.lat, enemy.lng) < range;
+      });
     });
-  });
 
-  const revealedByLaunch = enemyUnits.filter(enemy => enemy.state === 'launching');
-  const allVisibleEnemies = [...new Set([...visibleEnemies, ...revealedByLaunch])];
-  const visibleIds = new Set(allVisibleEnemies.map(u => u.id));
+    const revealedByLaunch = enemyUnits.filter(enemy => enemy.state === 'launching');
+    const allVisibleEnemies = [...new Set([...visibleEnemies, ...revealedByLaunch])];
+    const visibleIds = new Set(allVisibleEnemies.map(u => u.id));
 
-  // Build ghost markers for enemies not currently visible but with ghost data
-  const ghostMarkers: UnitHtmlData[] = enemyUnits
-    .filter(u => !visibleIds.has(u.id) && u.state !== 'destroyed' && u.ghostLat != null)
-    .map(u => ({
-      id: `ghost_${u.id}`,
-      lat: u.ghostLat!,
-      lng: u.ghostLng!,
-      type: u.type,
-      faction: u.faction,
-      state: 'ghost',
-      missiles: 0,
-      selected: false,
-      mode: u.mode,
-      sonarMode: u.sonarMode,
-      hp: u.hp,
-      maxHp: u.maxHp,
-      isGhost: true,
-    }));
+    // Ghost markers for enemies not currently visible but with ghost data
+    const ghostMarkers: UnitHtmlData[] = enemyUnits
+      .filter(u => !visibleIds.has(u.id) && u.state !== 'destroyed' && u.ghostLat != null)
+      .map(u => ({
+        id: `ghost_${u.id}`,
+        lat: u.ghostLat!,
+        lng: u.ghostLng!,
+        type: u.type,
+        faction: u.faction,
+        state: 'ghost',
+        missiles: 0,
+        selected: false,
+        mode: u.mode,
+        sonarMode: u.sonarMode,
+        hp: u.hp,
+        maxHp: u.maxHp,
+        isGhost: true,
+      }));
 
-  // Build HTML element data for units
-  const unitData: UnitHtmlData[] = [
-    ...playerUnits.map(u => ({
-      id: u.id,
-      lat: u.lat,
-      lng: u.lng,
-      type: u.type,
-      faction: u.faction,
-      state: u.state,
-      missiles: u.missiles,
-      selected: u.id === selectedUnit,
-      mode: u.mode,
-      sonarMode: u.sonarMode,
-      hp: u.hp,
-      maxHp: u.maxHp,
-    })),
-    ...allVisibleEnemies.map(u => ({
-      id: u.id,
-      lat: u.lat,
-      lng: u.lng,
-      type: u.type,
-      faction: u.faction,
-      state: u.state,
-      missiles: u.missiles,
-      selected: u.id === selectedUnit,
-      mode: u.mode,
-      sonarMode: u.sonarMode,
-      hp: u.hp,
-      maxHp: u.maxHp,
-    })),
-    ...ghostMarkers,
-  ];
-
-  // Build arc data for missiles — DEFCON-style: static arc from launch to target,
-  // dash length = progress (trail from origin to warhead)
-  // Quantize progress to nearest 2% to reduce geometry rebuilds and jitter
-  const arcData: ArcData[] = missiles
-    .filter(m => (m.state === 'flying' || m.state === 'exploded') && m.progress > 0)
-    .map(m => ({
-      id: m.id,
-      startLat: m.fromLat,
-      startLng: m.fromLng,
-      endLat: m.toLat,
-      endLng: m.toLng,
-      faction: m.faction,
-      progress: m.state === 'exploded' ? 1 : Math.round(m.progress * 50) / 50,
-      isNuke: (m as any).isNuke ?? true,
-    }));
-
-  // Update debug rendering data
-  if (debug.lastSnapshot) {
-    debug.lastSnapshot.rendering = {
-      arcCount: arcData.length,
-      arcData: arcData.map(a => ({
-        id: a.id,
-        startLat: Math.round(a.startLat * 100) / 100,
-        startLng: Math.round(a.startLng * 100) / 100,
-        endLat: Math.round(a.endLat * 100) / 100,
-        endLng: Math.round(a.endLng * 100) / 100,
-        faction: a.faction,
-        isNuke: a.isNuke,
-        altitude: 'auto',
+    // HTML element data for units
+    const unitData: UnitHtmlData[] = [
+      ...playerUnits.map(u => ({
+        id: u.id,
+        lat: u.lat,
+        lng: u.lng,
+        type: u.type,
+        faction: u.faction,
+        state: u.state,
+        missiles: u.missiles,
+        selected: u.id === selectedUnit,
+        mode: u.mode,
+        sonarMode: u.sonarMode,
+        hp: u.hp,
+        maxHp: u.maxHp,
       })),
-      ringCount: 0,
-      unitMarkerCount: unitData.length,
-      visibleEnemyCount: allVisibleEnemies.length,
-    };
-  }
+      ...allVisibleEnemies.map(u => ({
+        id: u.id,
+        lat: u.lat,
+        lng: u.lng,
+        type: u.type,
+        faction: u.faction,
+        state: u.state,
+        missiles: u.missiles,
+        selected: u.id === selectedUnit,
+        mode: u.mode,
+        sonarMode: u.sonarMode,
+        hp: u.hp,
+        maxHp: u.maxHp,
+      })),
+      ...ghostMarkers,
+    ];
 
-  // Build radar coverage rings for player radar/silo units
-  const radarRings: RingData[] = playerUnits
-    .filter(u => u.state !== 'destroyed' && (u.type === 'radar' || u.type === 'silo'))
-    .map(u => ({
-      lat: u.lat,
-      lng: u.lng,
-      maxR: (DETECTION_RANGES[u.type] ?? 10) * 0.35,
-      propagationSpeed: 2,
-      repeatPeriod: 3000,
-      color: u.type === 'radar' ? 'rgba(255,204,0,0.12)' : 'rgba(0,162,255,0.08)',
-    }));
+    // Arc data for missiles — quantize progress to reduce geometry rebuilds
+    const arcData: ArcData[] = missiles
+      .filter(m => (m.state === 'flying' || m.state === 'exploded') && m.progress > 0)
+      .map(m => ({
+        id: m.id,
+        startLat: m.fromLat,
+        startLng: m.fromLng,
+        endLat: m.toLat,
+        endLng: m.toLng,
+        faction: m.faction,
+        progress: m.state === 'exploded' ? 1 : Math.round(m.progress * 50) / 50,
+        isNuke: (m as any).isNuke ?? true,
+      }));
 
-  // Build ring data for explosions
-  const ringData: RingData[] = [...radarRings, ...explosions.map(exp => ({
-    lat: exp.lat,
-    lng: exp.lng,
-    maxR: exp.maxRadius * 8,
-    propagationSpeed: 3,
-    repeatPeriod: exp.age < 0.5 ? 400 : 0,
-    color: exp.faction === 'player'
-      ? `rgba(255,136,0,${exp.alpha})`
-      : `rgba(255,17,17,${exp.alpha})`,
-  }))];
+    // Radar coverage rings
+    const radarRings: RingData[] = playerUnits
+      .filter(u => u.state !== 'destroyed' && (u.type === 'radar' || u.type === 'silo'))
+      .map(u => ({
+        lat: u.lat,
+        lng: u.lng,
+        maxR: (DETECTION_RANGES[u.type] ?? 10) * 0.35,
+        propagationSpeed: 2,
+        repeatPeriod: 3000,
+        color: u.type === 'radar' ? 'rgba(255,204,0,0.12)' : 'rgba(0,162,255,0.08)',
+      }));
+
+    // Ring data for explosions
+    const ringData: RingData[] = [...radarRings, ...explosions.map(exp => ({
+      lat: exp.lat,
+      lng: exp.lng,
+      maxR: exp.maxRadius * 8,
+      propagationSpeed: 3,
+      repeatPeriod: exp.age < 0.5 ? 400 : 0,
+      color: exp.faction === 'player'
+        ? `rgba(255,136,0,${exp.alpha})`
+        : `rgba(255,17,17,${exp.alpha})`,
+    }))];
+
+    return { unitData, arcData, ringData };
+  }, [playerUnits, enemyUnits, selectedUnit, missiles, explosions]);
 
   // Style the globe after ready
   useEffect(() => {
