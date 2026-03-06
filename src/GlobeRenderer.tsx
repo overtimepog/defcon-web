@@ -414,7 +414,7 @@ function GlobeRendererInner({
           if (d.faction === 'enemy') return 'rgba(255,85,85,0.3)';
           return 'rgba(0,0,0,0)';
         }}
-        polygonAltitude={0.001}
+        polygonAltitude={0.006}
         polygonLabel={(d: any) => `<span style="color:${d.faction === 'player' ? '#00A2FF' : '#FF5555'};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`}
         polygonsTransitionDuration={0}
         onPolygonClick={handlePolygonClick}
