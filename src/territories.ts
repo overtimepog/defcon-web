@@ -1,68 +1,216 @@
 
-// Territory assignments — maps country names to factions
-// NATO/Western alliance = player, Soviet/Eastern bloc = enemy
-// Unaligned countries get no overlay
+// Territory assignments — maps country names to territory IDs
+// Only countries in the active player/enemy territories get colored
+
+import type { TerritoryId } from './definitions';
+
+// Map each country to the territory it belongs to
+const COUNTRY_TERRITORY: Record<string, TerritoryId> = {
+  // North America
+  'United States of America': 'north_america',
+  'Canada': 'north_america',
+  'Mexico': 'north_america',
+  'Greenland': 'north_america',
+
+  // South America
+  'Brazil': 'south_america',
+  'Argentina': 'south_america',
+  'Chile': 'south_america',
+  'Colombia': 'south_america',
+  'Peru': 'south_america',
+  'Venezuela': 'south_america',
+  'Ecuador': 'south_america',
+  'Uruguay': 'south_america',
+  'Paraguay': 'south_america',
+  'Bolivia': 'south_america',
+  'Guyana': 'south_america',
+  'Suriname': 'south_america',
+  'Falkland Is.': 'south_america',
+  'Fr. S. Antarctic Lands': 'south_america',
+  'Guatemala': 'south_america',
+  'Honduras': 'south_america',
+  'El Salvador': 'south_america',
+  'Nicaragua': 'south_america',
+  'Costa Rica': 'south_america',
+  'Panama': 'south_america',
+  'Cuba': 'south_america',
+  'Dominican Rep.': 'south_america',
+  'Haiti': 'south_america',
+  'Jamaica': 'south_america',
+  'Puerto Rico': 'south_america',
+  'Trinidad and Tobago': 'south_america',
+  'Belize': 'south_america',
+  'Bahamas': 'south_america',
+
+  // Europe
+  'United Kingdom': 'europe',
+  'France': 'europe',
+  'Germany': 'europe',
+  'Italy': 'europe',
+  'Spain': 'europe',
+  'Portugal': 'europe',
+  'Netherlands': 'europe',
+  'Belgium': 'europe',
+  'Luxembourg': 'europe',
+  'Denmark': 'europe',
+  'Norway': 'europe',
+  'Sweden': 'europe',
+  'Finland': 'europe',
+  'Iceland': 'europe',
+  'Ireland': 'europe',
+  'Switzerland': 'europe',
+  'Austria': 'europe',
+  'Poland': 'europe',
+  'Czechia': 'europe',
+  'Hungary': 'europe',
+  'Romania': 'europe',
+  'Bulgaria': 'europe',
+  'Greece': 'europe',
+  'Croatia': 'europe',
+  'Slovenia': 'europe',
+  'Slovakia': 'europe',
+  'Estonia': 'europe',
+  'Latvia': 'europe',
+  'Lithuania': 'europe',
+  'Albania': 'europe',
+  'Montenegro': 'europe',
+  'Macedonia': 'europe',
+  'Kosovo': 'europe',
+  'Serbia': 'europe',
+  'Bosnia and Herz.': 'europe',
+  'Moldova': 'europe',
+  'Cyprus': 'europe',
+  'N. Cyprus': 'europe',
+
+  // Russia
+  'Russia': 'russia',
+  'Ukraine': 'russia',
+  'Belarus': 'russia',
+  'Georgia': 'russia',
+  'Armenia': 'russia',
+  'Azerbaijan': 'russia',
+  'Kazakhstan': 'russia',
+  'Uzbekistan': 'russia',
+  'Turkmenistan': 'russia',
+  'Tajikistan': 'russia',
+  'Kyrgyzstan': 'russia',
+  'Mongolia': 'russia',
+  'Turkey': 'russia',
+
+  // Africa
+  'Egypt': 'africa',
+  'Libya': 'africa',
+  'Tunisia': 'africa',
+  'Algeria': 'africa',
+  'Morocco': 'africa',
+  'W. Sahara': 'africa',
+  'Mauritania': 'africa',
+  'Mali': 'africa',
+  'Niger': 'africa',
+  'Chad': 'africa',
+  'Sudan': 'africa',
+  'S. Sudan': 'africa',
+  'Ethiopia': 'africa',
+  'Eritrea': 'africa',
+  'Djibouti': 'africa',
+  'Somalia': 'africa',
+  'Somaliland': 'africa',
+  'Kenya': 'africa',
+  'Uganda': 'africa',
+  'Tanzania': 'africa',
+  'Rwanda': 'africa',
+  'Burundi': 'africa',
+  'Dem. Rep. Congo': 'africa',
+  'Congo': 'africa',
+  'Gabon': 'africa',
+  'Eq. Guinea': 'africa',
+  'Cameroon': 'africa',
+  'Central African Rep.': 'africa',
+  'Nigeria': 'africa',
+  'Benin': 'africa',
+  'Togo': 'africa',
+  'Ghana': 'africa',
+  "Côte d'Ivoire": 'africa',
+  'Burkina Faso': 'africa',
+  'Liberia': 'africa',
+  'Sierra Leone': 'africa',
+  'Guinea': 'africa',
+  'Guinea-Bissau': 'africa',
+  'Gambia': 'africa',
+  'Senegal': 'africa',
+  'Angola': 'africa',
+  'Zambia': 'africa',
+  'Zimbabwe': 'africa',
+  'Mozambique': 'africa',
+  'Malawi': 'africa',
+  'Madagascar': 'africa',
+  'Namibia': 'africa',
+  'Botswana': 'africa',
+  'South Africa': 'africa',
+  'Lesotho': 'africa',
+  'eSwatini': 'africa',
+
+  // South Asia (includes East Asia, Southeast Asia, South Asia, Oceania)
+  'China': 'south_asia',
+  'Japan': 'south_asia',
+  'South Korea': 'south_asia',
+  'North Korea': 'south_asia',
+  'Taiwan': 'south_asia',
+  'India': 'south_asia',
+  'Pakistan': 'south_asia',
+  'Bangladesh': 'south_asia',
+  'Sri Lanka': 'south_asia',
+  'Nepal': 'south_asia',
+  'Bhutan': 'south_asia',
+  'Myanmar': 'south_asia',
+  'Thailand': 'south_asia',
+  'Vietnam': 'south_asia',
+  'Laos': 'south_asia',
+  'Cambodia': 'south_asia',
+  'Malaysia': 'south_asia',
+  'Indonesia': 'south_asia',
+  'Philippines': 'south_asia',
+  'Brunei': 'south_asia',
+  'Timor-Leste': 'south_asia',
+  'Afghanistan': 'south_asia',
+  'Iran': 'south_asia',
+  'Iraq': 'south_asia',
+  'Syria': 'south_asia',
+  'Saudi Arabia': 'south_asia',
+  'Yemen': 'south_asia',
+  'Oman': 'south_asia',
+  'United Arab Emirates': 'south_asia',
+  'Qatar': 'south_asia',
+  'Kuwait': 'south_asia',
+  'Jordan': 'south_asia',
+  'Lebanon': 'south_asia',
+  'Israel': 'south_asia',
+  'Palestine': 'south_asia',
+  'Papua New Guinea': 'south_asia',
+  'Australia': 'south_asia',
+  'New Zealand': 'south_asia',
+  'Fiji': 'south_asia',
+  'Solomon Is.': 'south_asia',
+  'Vanuatu': 'south_asia',
+  'New Caledonia': 'south_asia',
+};
 
 export type TerritoryFaction = 'player' | 'enemy' | null;
 
-const PLAYER_COUNTRIES = new Set([
-  // NATO core
-  'United States of America', 'Canada', 'United Kingdom', 'France', 'Germany',
-  'Italy', 'Spain', 'Portugal', 'Netherlands', 'Belgium', 'Luxembourg',
-  'Denmark', 'Norway', 'Iceland', 'Greece', 'Turkey',
-  // NATO expansion / Western allies
-  'Poland', 'Czechia', 'Hungary', 'Romania', 'Bulgaria', 'Croatia',
-  'Slovenia', 'Slovakia', 'Estonia', 'Latvia', 'Lithuania',
-  'Albania', 'Montenegro', 'Macedonia', 'Kosovo',
-  // Other Western-aligned
-  'Australia', 'New Zealand', 'Japan', 'South Korea', 'Taiwan',
-  'Ireland', 'Sweden', 'Finland', 'Switzerland', 'Austria',
-  // Americas (NATO-aligned)
-  'Mexico', 'Brazil', 'Argentina', 'Chile', 'Colombia', 'Peru',
-  'Venezuela', 'Ecuador', 'Uruguay', 'Paraguay', 'Bolivia',
-  'Guatemala', 'Honduras', 'El Salvador', 'Nicaragua', 'Costa Rica',
-  'Panama', 'Cuba', 'Dominican Rep.', 'Haiti', 'Jamaica',
-  'Puerto Rico', 'Trinidad and Tobago', 'Guyana', 'Suriname',
-  'Belize', 'Bahamas', 'Falkland Is.',
-  // Oceania
-  'Papua New Guinea', 'Fiji', 'Solomon Is.', 'Vanuatu', 'New Caledonia',
-  // Greenland (Denmark)
-  'Greenland',
-]);
+/** Get the territory a country belongs to */
+export function getCountryTerritory(name: string): TerritoryId | null {
+  return COUNTRY_TERRITORY[name] ?? null;
+}
 
-const ENEMY_COUNTRIES = new Set([
-  // Soviet Union / Russia
-  'Russia',
-  // Former Soviet states / Eastern bloc
-  'Ukraine', 'Belarus', 'Moldova', 'Georgia', 'Armenia', 'Azerbaijan',
-  'Kazakhstan', 'Uzbekistan', 'Turkmenistan', 'Tajikistan', 'Kyrgyzstan',
-  // Asia (Soviet-aligned / Eastern bloc)
-  'China', 'Mongolia', 'North Korea', 'Vietnam', 'Laos', 'Cambodia', 'Myanmar',
-  // Middle East / Soviet-leaning
-  'Syria', 'Iran', 'Iraq', 'Afghanistan',
-  'Yemen', 'Libya', 'Sudan', 'S. Sudan',
-  // Africa (Soviet-aligned in Cold War)
-  'Egypt', 'Algeria', 'Ethiopia', 'Somalia', 'Somaliland',
-  'Angola', 'Mozambique', 'Tanzania', 'Congo', 'Dem. Rep. Congo',
-  'Madagascar', 'Mali', 'Guinea', 'Benin',
-  'Burkina Faso', 'Chad', 'Niger', 'Nigeria',
-  'Cameroon', 'Central African Rep.', 'Eq. Guinea', 'Gabon',
-  'Eritrea', 'Djibouti', 'Uganda', 'Rwanda', 'Burundi',
-  'Malawi', 'Zambia', 'Zimbabwe', 'Botswana', 'Namibia',
-  'South Africa', 'Lesotho', 'eSwatini',
-  'Kenya', 'Côte d\'Ivoire', 'Ghana', 'Togo', 'Liberia', 'Sierra Leone',
-  'Senegal', 'Gambia', 'Guinea-Bissau', 'Mauritania', 'W. Sahara',
-  'Morocco', 'Tunisia',
-  // South/Southeast Asia
-  'India', 'Pakistan', 'Bangladesh', 'Sri Lanka', 'Nepal', 'Bhutan',
-  'Indonesia', 'Malaysia', 'Philippines', 'Thailand', 'Brunei', 'Timor-Leste',
-  // Middle East
-  'Saudi Arabia', 'Oman', 'United Arab Emirates', 'Qatar', 'Kuwait',
-  'Jordan', 'Lebanon', 'Israel', 'Palestine', 'N. Cyprus', 'Cyprus',
-]);
-
-export function getCountryFaction(name: string): TerritoryFaction {
-  if (PLAYER_COUNTRIES.has(name)) return 'player';
-  if (ENEMY_COUNTRIES.has(name)) return 'enemy';
-  return null;
+/** Get faction for a country based on active player/enemy territory selections */
+export function getCountryFaction(
+  name: string,
+  playerTerritory?: TerritoryId,
+  enemyTerritory?: TerritoryId,
+): TerritoryFaction {
+  const territory = COUNTRY_TERRITORY[name];
+  if (!territory) return null;
+  if (territory === playerTerritory) return 'player';
+  if (territory === enemyTerritory) return 'enemy';
+  return null; // not in play — will be greyed out
 }

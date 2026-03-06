@@ -529,6 +529,8 @@ function GameScreen({ onMainMenu, scoringMode, playerTerritory, enemyTerritory }
         onGlobeClick={handleGlobeClick}
         onUnitClick={handleUnitClick}
         placementMode={currentPlacement !== null}
+        playerTerritory={playerTerritory}
+        enemyTerritory={enemyTerritory}
       />
 
       {/* HUD */}

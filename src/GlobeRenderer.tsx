@@ -1,9 +1,9 @@
 import { useRef, useEffect, useCallback, useState, memo } from 'react';
 import Globe from 'react-globe.gl';
 import * as THREE from 'three';
-import type { GameUnit, Explosion } from './definitions';
+import type { GameUnit, Explosion, TerritoryId } from './definitions';
 import { geoDistance, lerpLatLng } from './utils';
-import { getCountryFaction } from './territories';
+import { getCountryFaction, getCountryTerritory } from './territories';
 import { debug } from './debug';
 
 // ---- Faction colors ----
@@ -133,6 +133,8 @@ interface GlobeRendererProps {
   onGlobeClick: (lat: number, lng: number, button: number) => void;
   onUnitClick: (unitId: string, button: number) => void;
   placementMode: boolean;
+  playerTerritory?: TerritoryId;
+  enemyTerritory?: TerritoryId;
 }
 
 function factionColor(faction: string): string {
@@ -149,6 +151,8 @@ function GlobeRendererInner({
   onGlobeClick,
   onUnitClick,
   placementMode,
+  playerTerritory = 'north_america',
+  enemyTerritory = 'russia',
 }: GlobeRendererProps) {
   const globeRef = useRef<any>(null);
   (window as any).__globe = globeRef;
@@ -156,25 +160,30 @@ function GlobeRendererInner({
   const onUnitClickRef = useRef(onUnitClick);
   onUnitClickRef.current = onUnitClick;
 
-  // Load country GeoJSON once
-  const [countryFeatures, setCountryFeatures] = useState<any[]>([]);
+  // Load country GeoJSON once — tag with territory ID
+  const [allCountryFeatures, setAllCountryFeatures] = useState<any[]>([]);
 
   useEffect(() => {
     fetch('/countries-110m.geojson')
       .then(r => r.json())
       .then(data => {
-        // Tag each feature with its faction
-        const tagged = data.features
-          .map((f: any) => {
-            const faction = getCountryFaction(f.properties.name);
-            if (!faction) return null; // skip unaligned
-            return { ...f, faction };
-          })
-          .filter(Boolean);
-        setCountryFeatures(tagged);
+        const tagged = data.features.map((f: any) => {
+          const territory = getCountryTerritory(f.properties.name);
+          return { ...f, territory };
+        });
+        setAllCountryFeatures(tagged);
       })
       .catch(() => {});
   }, []);
+
+  // Color countries based on active territory selections
+  const countryFeatures = allCountryFeatures.map(f => {
+    let faction: string | null = null;
+    if (f.territory === playerTerritory) faction = 'player';
+    else if (f.territory === enemyTerritory) faction = 'enemy';
+    else if (f.territory) faction = 'neutral'; // belongs to a territory but not in play
+    return { ...f, faction };
+  });
 
   // Radar detection ranges by unit type
   const DETECTION_RANGES: Record<string, number> = {
@@ -453,16 +462,21 @@ function GlobeRendererInner({
         polygonCapColor={(d: any) => {
           if (d.faction === 'player') return 'rgba(0,100,255,0.08)';
           if (d.faction === 'enemy') return 'rgba(255,40,40,0.08)';
+          if (d.faction === 'neutral') return 'rgba(60,60,60,0.06)';
           return 'rgba(0,0,0,0)';
         }}
         polygonSideColor={() => 'rgba(0,0,0,0)'}
         polygonStrokeColor={(d: any) => {
           if (d.faction === 'player') return 'rgba(0,162,255,0.35)';
           if (d.faction === 'enemy') return 'rgba(255,85,85,0.3)';
+          if (d.faction === 'neutral') return 'rgba(100,100,100,0.15)';
           return 'rgba(0,0,0,0)';
         }}
         polygonAltitude={0.006}
-        polygonLabel={(d: any) => `<span style="color:${d.faction === 'player' ? '#00A2FF' : '#FF5555'};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`}
+        polygonLabel={(d: any) => {
+          const color = d.faction === 'player' ? '#00A2FF' : d.faction === 'enemy' ? '#FF5555' : '#666666';
+          return `<span style="color:${color};font-family:monospace;font-size:11px">${d.properties?.name ?? ''}</span>`;
+        }}
         polygonsTransitionDuration={0}
         onPolygonClick={handlePolygonClick}
         onPolygonRightClick={handlePolygonRightClick}
