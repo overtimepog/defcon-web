@@ -19,7 +19,7 @@ const NAVAL_MOVE_SPEED = 0.15; // degrees per second for naval movement
 export class Game {
   public state: GameState;
   private ai: AIController;
-  private defconTimers: number[] = [0, 120, 180, 240, 360]; // seconds per phase: 5=6min, 4=4min, 3=3min, 2=2min, 1=0(war)
+  private defconTimers: number[] = [0, 360, 360, 360, 360]; // 6 minutes per DEFCON level (real DEFCON timing)
   private lastTime = 0;
   private abmCooldowns: Map<string, number> = new Map(); // unitId -> last fire time
 
@@ -502,8 +502,8 @@ export class Game {
     this.state.defcon = (this.state.defcon - 1) as DefconLevel;
     debug.log('defcon', `DEFCON ${this.state.defcon} — phase transition`);
 
-    // Phase durations: DEFCON 4=240s(4min), 3=180s(3min), 2=120s(2min), 1=0(war)
-    const timerMap: Record<number, number> = { 4: 240, 3: 180, 2: 120, 1: 0 };
+    // Phase durations: 6 minutes per level (real DEFCON), DEFCON 1 = no timer (war until end)
+    const timerMap: Record<number, number> = { 4: 360, 3: 360, 2: 360, 1: 0 };
     this.state.defconTimer = timerMap[this.state.defcon] ?? 0;
 
     // Update phase based on DEFCON level
@@ -1070,7 +1070,7 @@ export class Game {
   }
 
   public setSpeed(speed: number): void {
-    if ([1, 5, 10, 20].includes(speed)) {
+    if ([1, 4, 10, 20].includes(speed)) {
       this.state.gameSpeed = speed;
     }
   }

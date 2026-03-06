@@ -199,7 +199,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
         setCurrentPlacement(null);
       }
       if (e.key === '1') gameRef.current?.setSpeed(1);
-      if (e.key === '2') gameRef.current?.setSpeed(5);
+      if (e.key === '2') gameRef.current?.setSpeed(4);
       if (e.key === '3') gameRef.current?.setSpeed(10);
       if (e.key === '4') gameRef.current?.setSpeed(20);
     };
@@ -408,10 +408,10 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
             </div>
             <div id="defcon-timer">
               {state.victoryCountdown > 0
-                ? `VICTORY IN: ${Math.ceil(state.victoryCountdown)}s`
+                ? `VICTORY IN: ${Math.floor(state.victoryCountdown / 60)}:${String(Math.ceil(state.victoryCountdown % 60)).padStart(2, '0')}`
                 : state.defcon > 1 && state.defconTimer > 0
-                ? `AUTO: ${Math.ceil(state.defconTimer)}s`
-                : state.defcon === 1 ? 'WAR' : ''}
+                ? `NEXT: ${Math.floor(state.defconTimer / 60)}:${String(Math.ceil(state.defconTimer % 60)).padStart(2, '0')}`
+                : state.defcon === 1 ? 'GLOBAL THERMONUCLEAR WAR' : ''}
             </div>
             <div id="phase-info">{phaseRestrictions(state.phase)}</div>
           </div>
@@ -569,7 +569,7 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
         {/* Bottom HUD */}
         <div id="hud-bottom">
           <div id="speed-controls">
-            {[1, 5, 10, 20].map(s => (
+            {[1, 4, 10, 20].map(s => (
               <button
                 key={s}
                 className={`speed-btn${state.gameSpeed === s ? ' active' : ''}`}
