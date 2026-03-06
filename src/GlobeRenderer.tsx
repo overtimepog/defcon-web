@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { GameUnit, Explosion } from './definitions';
 import { geoDistance, lerpLatLng } from './utils';
 import { getCountryFaction } from './territories';
+import { debug } from './debug';
 
 // ---- Faction colors ----
 const PLAYER_COLOR = '#00A2FF';
@@ -232,6 +233,26 @@ function GlobeRendererInner({
         isNuke: (m as any).isNuke ?? true,
       };
     });
+
+  // Update debug rendering data
+  if (debug.lastSnapshot) {
+    debug.lastSnapshot.rendering = {
+      arcCount: arcData.length,
+      arcData: arcData.map(a => ({
+        id: a.id,
+        startLat: Math.round(a.startLat * 100) / 100,
+        startLng: Math.round(a.startLng * 100) / 100,
+        endLat: Math.round(a.endLat * 100) / 100,
+        endLng: Math.round(a.endLng * 100) / 100,
+        faction: a.faction,
+        isNuke: a.isNuke,
+        altitude: 'auto',
+      })),
+      ringCount: 0,
+      unitMarkerCount: unitData.length,
+      visibleEnemyCount: allVisibleEnemies.length,
+    };
+  }
 
   // Build radar coverage rings for player radar/silo units
   const radarRings: RingData[] = playerUnits

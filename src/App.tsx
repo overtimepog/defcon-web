@@ -4,6 +4,7 @@ import { GlobeRenderer } from './GlobeRenderer';
 import type { GameState, UnitType } from './definitions';
 import { UNIT_CONFIGS, PLACEMENT_LIMITS } from './definitions';
 import { fmtPop } from './utils';
+import { debug } from './debug';
 
 type Screen = 'menu' | 'how-to-play' | 'game';
 
@@ -158,6 +159,9 @@ function GameScreen({ onMainMenu }: { onMainMenu: () => void }) {
     const loop = (time: number) => {
       game.update(time);
       const s = game.state;
+
+      // Debug snapshot
+      debug.snapshot(s);
 
       // Create snapshot with new array refs for React
       setState({

@@ -3,6 +3,7 @@ import type { GameState, GameUnit, UnitType, DefconLevel, City, GamePhase, Facti
 import { CITIES, UNIT_CONFIGS, PLACEMENT_LIMITS, PLAYER_LAND_ZONES, PLAYER_NAVAL_ZONES, LAND_UNIT_TYPES, NAVAL_UNIT_TYPES, isInZones } from './definitions';
 import { uid, randFloat, geoDistance, fmtPop, lerpLatLng } from './utils';
 import { AIController } from './ai';
+import { debug } from './debug';
 
 const MISSILE_SPEED = 0.18; // progress per second
 const EXPLOSION_MAX_RADIUS = 0.55;
@@ -328,6 +329,7 @@ export class Game {
         // Fire ABM — intercept the missile
         silo.missiles--;
         this.abmCooldowns.set(silo.id, now);
+        debug.log('abm', `ABM fired by ${silo.faction} silo at incoming ${closestMissile.faction} nuke (dist: ${closestDist.toFixed(1)}°)`);
 
         // Calculate intercept point (where missile currently is)
         const interceptLat = closestMissile.fromLat + (closestMissile.toLat - closestMissile.fromLat) * Math.min(closestMissile.progress + 0.2, 0.95);
@@ -371,6 +373,7 @@ export class Game {
   }
 
   private handleImpact(lat: number, lng: number, faction: string): void {
+    debug.log('combat', `NUCLEAR IMPACT at [${lat.toFixed(1)}, ${lng.toFixed(1)}] by ${faction}`);
     // Add explosion
     this.state.explosions.push({
       id: uid(),
@@ -452,6 +455,7 @@ export class Game {
   public advanceDefcon(): void {
     if (this.state.defcon <= 1) return;
     this.state.defcon = (this.state.defcon - 1) as DefconLevel;
+    debug.log('defcon', `DEFCON ${this.state.defcon} — phase transition`);
 
     // Phase durations: DEFCON 4=240s(4min), 3=180s(3min), 2=120s(2min), 1=0(war)
     const timerMap: Record<number, number> = { 4: 240, 3: 180, 2: 120, 1: 0 };
@@ -703,7 +707,7 @@ export class Game {
     unit.missiles--;
     if (unit.type === 'silo' || unit.type === 'fleet') unit.state = 'armed';
 
-    this.state.missiles.push({
+    const missile = {
       id: uid(),
       faction: unit.faction,
       fromLat: unit.lat,
@@ -711,9 +715,13 @@ export class Game {
       toLat,
       toLng,
       progress: 0,
-      state: 'flying',
+      state: 'flying' as const,
       explodeTimer: 0,
       isNuke: true,
+    };
+    this.state.missiles.push(missile);
+    debug.log('missile', `NUKE launched by ${unit.faction} ${unit.type} → [${toLat.toFixed(1)}, ${toLng.toFixed(1)}]`, {
+      id: missile.id, from: [unit.lat.toFixed(1), unit.lng.toFixed(1)], to: [toLat.toFixed(1), toLng.toFixed(1)],
     });
   }
 
